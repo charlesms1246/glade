@@ -24,12 +24,14 @@ export function PublicBar({ signedIn = false }: { signedIn?: boolean }) {
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-3 px-6 py-4">
         <div className="flex items-center gap-4">
           <Logo />
-          <PaperBadge className="hidden sm:inline-flex" />
+          <span className="hidden sm:block">
+            <PaperBadge />
+          </span>
         </div>
         <nav aria-label="Public" className="flex items-center gap-x-5 text-sm text-ink-soft sm:gap-x-6">
           {!signedIn &&
             publicLinks.map((n) => (
-              <Link key={n.href} href={n.href} className="hover:text-forest">
+              <Link key={n.href} href={n.href} className={n.href === "/bell" ? "hover:text-forest" : "hidden hover:text-forest sm:inline"}>
                 {n.label}
               </Link>
             ))}

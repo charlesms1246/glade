@@ -45,7 +45,7 @@ export function RangeBar({
           <p className="label" style={{ color: dark ? "rgb(251 248 243 / 0.7)" : undefined }}>Close</p>
           {!hideValues && <p className={`num text-sm ${ink}`}>{usd(close)}</p>}
         </div>
-        <div className={`absolute top-8 h-11 w-0.5 -translate-x-1/2 ${dark ? "bg-paper/60" : "bg-ink-soft/60"}`} style={{ left: pos(close) }} />
+        <div className={`absolute top-[2.35rem] h-5 w-0.5 -translate-x-1/2 ${dark ? "bg-paper/60" : "bg-ink-soft/60"}`} style={{ left: pos(close) }} />
         <div className={`absolute top-[2.65rem] h-3.5 w-3.5 -translate-x-1/2 rounded-full border-2 ${dark ? "border-paper bg-forest-deep" : "border-ink-soft bg-surface"}`} style={{ left: pos(close) }} />
         <div className="absolute top-[2.65rem] h-3.5 w-3.5 -translate-x-1/2 rounded-full bg-moss ring-2 ring-offset-0" style={{ left: pos(estimate), boxShadow: `0 0 0 3px ${dark ? "var(--forest-deep)" : "var(--surface)"}` }} />
         <div className="absolute bottom-0 -translate-x-1/2 text-center" style={{ left: pos(estimate) }}>

@@ -86,7 +86,7 @@ export interface RecentOrder {
   price: string | null;
   status: string;
   reduceOnly: boolean;
-  /** "Your approval", or the automation that placed it. */
+  /** "User passkey approval", or the automation that placed it. */
   source: string;
 }
 
@@ -125,7 +125,7 @@ export async function recentOrders(): Promise<RecentOrder[]> {
     price: trimNum(r.price),
     status: r.status,
     reduceOnly: r.reduceOnly,
-    source: r.planHash ? "Your approval" : r.mode === "floor" ? "Floor automation" : r.mode === "bell" ? "Bell automation" : "Automation",
+    source: r.planHash ? "User passkey approval" : r.mode === "floor" ? "Floor automation" : r.mode === "bell" ? "Bell automation" : "Automation",
   }));
 }
 
