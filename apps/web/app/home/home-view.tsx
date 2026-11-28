@@ -1,8 +1,18 @@
 "use client";
 
 import Link from "next/link";
+
+import { DistributionBar } from "@/components/charts/distribution-bar";
 import { EquityChart } from "@/components/equity-chart";
 import { ExposureGauge } from "@/components/exposure-gauge";
+import { TickerChip } from "@/components/ticker-chip";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ModeBadge } from "@/components/ui/badge";
+import { SectionLabel } from "@/components/ui/section-label";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Stat } from "@/components/ui/stat";
 import { isNeg, qty, signedUsd, usd } from "@/lib/client/format";
 import { usePoll } from "@/lib/client/use-poll";
 import type { PortfolioView } from "@/lib/server/portfolio";
@@ -15,153 +25,202 @@ export function HomeView() {
         Could not load your portfolio: {error} It retries every few seconds.
       </p>
     ) : (
-      <div className="grid gap-4 sm:grid-cols-3" aria-busy="true">
-        {[0, 1, 2].map((i) => (
-          <div key={i} className="h-28 animate-pulse rounded-2xl bg-sand" />
-        ))}
+      <div className="space-y-6" aria-busy="true" aria-label="Loading your portfolio">
+        <Skeleton className="h-24 w-full max-w-sm" />
+        <div className="grid gap-4 lg:grid-cols-3">
+          <Skeleton className="h-72 lg:col-span-2" />
+          <Skeleton className="h-72" />
+        </div>
       </div>
     );
   }
   const notFunded = pf.holdings.length === 0 && Number(pf.equityUsd) === 0;
   const hasStocks = pf.holdings.length > 0;
+  const hedged = Number(pf.exposure.shielded) + Number(pf.exposure.floored);
+  const slices = [
+    ...pf.holdings.map((h) => ({ label: h.symbol, value: Number(h.valueUsd) })),
+    { label: "Paper cash", value: Number(pf.cashUsd) },
+  ];
 
   return (
     <div className="space-y-8">
       {notFunded && (
-        <p className="rounded-2xl border border-moss/40 bg-sand p-5 text-sm">
-          Your paper account is still being set up.{" "}
-          <Link href="/onboarding" className="text-forest underline">
-            Check its status
-          </Link>
-          .
-        </p>
+        <Card tone="sunken" role="status">
+          <p className="text-sm">
+            Your paper account is still being set up.{" "}
+            <Link href="/onboarding" className="font-medium text-forest underline">
+              Check its status
+            </Link>
+            .
+          </p>
+        </Card>
       )}
-      <section className="grid gap-4 sm:grid-cols-3">
-        {[
-          { label: "Equity", value: pf.equityUsd, note: "Cash, stocks, and hedge margin with its P&L" },
-          { label: "Stocks", value: pf.stockValueUsd, note: "At the latest price" },
-          { label: "Paper cash", value: pf.cashUsd, note: "Simulated USDC, free to use" },
-        ].map((s) => (
-          <div key={s.label} className="rounded-2xl bg-sand p-6">
-            <p className="text-xs uppercase tracking-wider text-ink-soft">{s.label}</p>
-            <p className="num mt-2 font-display text-3xl text-forest-deep">{usd(s.value)}</p>
-            <p className="mt-1 text-xs text-ink-soft">{s.note}</p>
-          </div>
-        ))}
+
+      <section aria-label="Totals" className="flex flex-wrap items-end justify-between gap-x-10 gap-y-5">
+        <Stat label="Total equity" size="lg" value={usd(pf.equityUsd)} note="Cash, stocks, and hedge margin with its P&L" />
+        <div className="flex flex-wrap gap-x-10 gap-y-3">
+          <Stat label="Stocks" value={usd(pf.stockValueUsd)} note="At the latest price" />
+          <Stat label="Paper cash" value={usd(pf.cashUsd)} note="Simulated USDC, free to use" />
+        </div>
+        <Button href="/buy" size="lg">
+          Buy a stock
+        </Button>
       </section>
 
-      {!notFunded && (hasStocks || pf.positions.length > 0) && (
-        <section className="rounded-2xl border border-sand-deep bg-white/70 p-7">
-          <div className="flex items-baseline justify-between">
-            <h2 className="font-display text-2xl text-forest-deep">Equity</h2>
-            <span className="text-xs text-ink-soft">last 7 days</span>
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card as="section" aria-labelledby="equity-h" className="lg:col-span-2">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 id="equity-h" className="headline">
+              Equity
+            </h2>
+            <SectionLabel>Floor target dashed when set</SectionLabel>
           </div>
-          <div className="mt-5">
+          <div className="mt-4">
             <EquityChart />
           </div>
-        </section>
+        </Card>
+
+        <Card as="section" aria-labelledby="protect-h" className="flex flex-col">
+          <h2 id="protect-h" className="headline">
+            Protection
+          </h2>
+          {hasStocks ? (
+            <>
+              <div className="mt-4">
+                <ExposureGauge exposure={pf.exposure} />
+              </div>
+              <p className="mt-4 text-xs text-ink-soft">
+                Shielded: hedged by a Shield or Bell you approved. Floored: hedged by your Floor mandate (target, not a guarantee).
+                Exposed: moves fully with the stock.
+              </p>
+              <div className="mt-auto flex flex-wrap gap-2 pt-5">
+                <Button href="/shield" size="sm">
+                  {hedged > 1.0001 ? "Review Shield" : "Open Shield"}
+                </Button>
+                <Button href="/floor" variant="secondary" size="sm">
+                  Floor
+                </Button>
+                <Button href="/bell" variant="secondary" size="sm">
+                  Bell
+                </Button>
+              </div>
+            </>
+          ) : (
+            <p className="mt-4 text-sm text-ink-soft">Nothing to protect yet. Once you hold a stock, this shows how much of it is hedged.</p>
+          )}
+        </Card>
+      </div>
+
+      {hasStocks && (
+        <Card as="section" aria-labelledby="alloc-h">
+          <h2 id="alloc-h" className="headline mb-4">
+            Allocation
+          </h2>
+          <DistributionBar slices={slices} />
+        </Card>
       )}
 
-      <section className="rounded-2xl border border-sand-deep bg-white/70 p-7">
+      <section aria-labelledby="holdings-h">
         <div className="flex items-baseline justify-between">
-          <h2 className="font-display text-2xl text-forest-deep">Exposure</h2>
-          <span className="text-xs text-ink-soft">% of stock value hedged</span>
+          <h2 id="holdings-h" className="headline">
+            Holdings
+          </h2>
+          {hasStocks && (
+            <Button href="/buy" variant="ghost" size="sm">
+              Buy
+            </Button>
+          )}
         </div>
-        {hasStocks ? (
-          <>
-            <div className="mt-5">
-              <ExposureGauge exposure={pf.exposure} />
-            </div>
-            <p className="mt-4 text-sm text-ink-soft">
-              Shielded: hedged by a Shield or Bell you approved. Floored: hedged by your Floor mandate. Exposed: moves fully with
-              the stock.
-            </p>
-            <div className="mt-6 flex flex-wrap gap-3">
-              <Link href="/shield" className="rounded-full bg-forest px-5 py-2.5 text-sm font-medium text-paper hover:bg-forest-deep">
-                Shield
-              </Link>
-              <Link href="/floor" className="rounded-full border border-forest/30 px-5 py-2.5 text-sm font-medium text-forest hover:bg-sand">
-                Floor
-              </Link>
-              <Link href="/bell" className="rounded-full border border-forest/30 px-5 py-2.5 text-sm font-medium text-forest hover:bg-sand">
-                Bell
-              </Link>
-            </div>
-          </>
+        {!hasStocks ? (
+          <div className="mt-4">
+            <EmptyState
+              title="No stocks yet"
+              action={
+                <Button href="/buy" size="lg">
+                  Buy your first stock
+                </Button>
+              }
+            >
+              Tokenized US stocks trade around the clock here, at live prices, with paper cash.
+            </EmptyState>
+          </div>
         ) : (
-          <p className="mt-4 text-ink-soft">Nothing to protect yet. Once you hold a stock, this shows how much of it is hedged.</p>
+          <Card padded={false} className="mt-4">
+            <ul className="divide-y divide-border">
+              {pf.holdings.map((h) => {
+                const total = h.tokens.reduce((a, t) => a + Number(t.qty), 0);
+                const pos = pf.positions.find((p) => p.symbol === h.symbol);
+                return (
+                  <li key={h.symbol} className="flex items-center gap-3 px-4 py-3.5 sm:px-5">
+                    <TickerChip symbol={h.symbol} />
+                    <div className="min-w-0 flex-1">
+                      <p className="font-medium">{h.symbol}</p>
+                      <p className="num truncate text-xs text-ink-soft">
+                        {qty(total)} {h.tokens.length > 1 ? "tokens" : "token"}
+                        {h.tokens[0]?.priceUsd ? ` @ ${usd(h.tokens[0].priceUsd)}` : ""}
+                      </p>
+                    </div>
+                    {pos ? <ModeBadge mode={pos.mode} /> : <span className="text-xs text-ink-soft">Not hedged</span>}
+                    <p className="num w-24 text-right text-sm sm:w-28">{usd(h.valueUsd)}</p>
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
         )}
       </section>
 
-      <section>
-        <div className="flex items-baseline justify-between">
-          <h2 className="font-display text-2xl text-forest-deep">Holdings</h2>
-          <Link href="/buy" className="text-sm text-forest hover:underline">
-            Buy
-          </Link>
-        </div>
-        {pf.holdings.length === 0 ? (
-          <div className="mt-4 rounded-2xl bg-sand p-6">
-            <p className="text-ink-soft">No stocks yet. Tokenized US stocks trade around the clock here, at live prices.</p>
-            <Link href="/buy" className="mt-4 inline-block rounded-full bg-forest px-5 py-2.5 text-sm font-medium text-paper hover:bg-forest-deep">
-              Buy your first stock
-            </Link>
+      <section aria-labelledby="hedges-h">
+        <h2 id="hedges-h" className="headline">
+          Active hedges
+        </h2>
+        {pf.positions.length === 0 ? (
+          <div className="mt-4">
+            <EmptyState
+              title="No hedges open"
+              action={
+                hasStocks ? (
+                  <Button href="/shield" variant="secondary">
+                    Set up a Shield
+                  </Button>
+                ) : undefined
+              }
+            >
+              A hedge is a short perp that offsets part of a stock&apos;s moves. Margin, fees and funding are shown before you approve.
+            </EmptyState>
           </div>
         ) : (
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            {pf.holdings.map((h) => (
-              <article key={h.symbol} className="rounded-2xl border border-sand-deep bg-white/80 p-6">
-                <div className="flex items-baseline justify-between">
-                  <h3 className="font-display text-2xl">{h.symbol}</h3>
-                  <span className="num text-lg">{usd(h.valueUsd)}</span>
-                </div>
-                <ul className="num mt-3 space-y-1 text-sm text-ink-soft">
-                  {h.tokens.map((t) => (
-                    <li key={t.symbol} className="flex justify-between">
-                      <span>
-                        {qty(t.qty)} {t.symbol}
-                      </span>
-                      <span>{t.priceUsd ? `@ ${usd(t.priceUsd)}` : ""}</span>
-                    </li>
-                  ))}
-                </ul>
-              </article>
-            ))}
-          </div>
+          <Card padded={false} className="mt-4">
+            <ul className="divide-y divide-border">
+              {pf.positions.map((p) => (
+                <li key={p.assetId} className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 px-4 py-3.5 sm:px-5">
+                  <div className="flex items-center gap-3">
+                    <TickerChip symbol={p.symbol} />
+                    <div>
+                      <p className="font-medium">
+                        {p.symbol} <span className="text-xs font-normal text-ink-soft">short perp</span>
+                      </p>
+                      <p className="num text-xs text-ink-soft">
+                        {qty(p.size)} short · {usd(p.notionalUsd)} notional
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-end gap-3">
+                    <ModeBadge mode={p.mode} />
+                    <p className={`num w-20 text-right text-sm ${isNeg(p.unrealizedPnlUsd) ? "text-rose" : ""}`}>
+                      {p.unrealizedPnlUsd ? signedUsd(p.unrealizedPnlUsd) : "—"}
+                    </p>
+                  </div>
+                  <p className="num col-span-2 text-xs text-ink-soft">
+                    Liquidation estimate {p.liquidationPrice ? usd(p.liquidationPrice) : "—"}
+                    {p.leverage ? ` · ${p.leverage}× isolated` : ""}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </Card>
         )}
       </section>
-
-      {pf.positions.length > 0 && (
-        <section>
-          <h2 className="font-display text-2xl text-forest-deep">Hedges</h2>
-          <div className="mt-4 overflow-x-auto rounded-2xl border border-sand-deep bg-white/80 p-6">
-            <table className="num w-full text-sm">
-              <thead className="text-left text-xs uppercase tracking-wider text-ink-soft">
-                <tr>
-                  <th className="pb-2 font-normal">Perp</th>
-                  <th className="pb-2 font-normal">Mode</th>
-                  <th className="pb-2 text-right font-normal">Short</th>
-                  <th className="pb-2 text-right font-normal">Notional</th>
-                  <th className="pb-2 text-right font-normal">Liquidation</th>
-                  <th className="pb-2 text-right font-normal">P&amp;L</th>
-                </tr>
-              </thead>
-              <tbody>
-                {pf.positions.map((p) => (
-                  <tr key={p.assetId} className="border-t border-sand-deep">
-                    <td className="py-2">{p.symbol}</td>
-                    <td className="py-2 capitalize">{p.mode}</td>
-                    <td className="py-2 text-right">{qty(p.size)}</td>
-                    <td className="py-2 text-right">{usd(p.notionalUsd)}</td>
-                    <td className="py-2 text-right">{p.liquidationPrice ? usd(p.liquidationPrice) : "—"}</td>
-                    <td className={`py-2 text-right ${isNeg(p.unrealizedPnlUsd) ? "text-rose" : ""}`}>{p.unrealizedPnlUsd ? signedUsd(p.unrealizedPnlUsd) : "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
     </div>
   );
 }
