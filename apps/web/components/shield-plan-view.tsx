@@ -1,52 +1,62 @@
+import { SectionLabel } from "@/components/ui/section-label";
 import { pct, qty, signedUsd, usd } from "@/lib/client/format";
 import type { ShieldPlan } from "@/lib/server/shield";
 
+/** Plan receipt: hedged before/after, legs, costs and the scenario mini-table. */
 export function ShieldPlanView({ plan }: { plan: ShieldPlan }) {
   const t = plan.totals;
   return (
     <div className="space-y-6">
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="text-left text-xs uppercase tracking-wider text-ink-soft">
-            <tr>
-              <th className="py-2 font-normal">Holding</th>
-              <th className="py-2 font-normal">Hedge with</th>
-              <th className="py-2 text-right font-normal">Short size</th>
-              <th className="py-2 text-right font-normal">Notional</th>
-              <th className="py-2 text-right font-normal">Margin</th>
-              <th className="py-2 text-right font-normal">Liquidation (estimate)</th>
-            </tr>
-          </thead>
-          <tbody>
-            {plan.rows.map((r) => (
-              <tr key={r.symbol} className={`border-t border-sand-deep ${r.rejected ? "text-ink-soft line-through" : ""}`}>
-                <td className="py-2.5">
-                  {r.symbol} <span className="num text-ink-soft">{usd(r.valueUsd)}</span>
-                </td>
-                <td className="py-2.5">
-                  {r.perpSymbol} perp
+      <p className="text-sm">
+        Already hedged <span className="num font-medium">{pct(plan.hedgedBefore)}</span>{" "}
+        <span aria-hidden>→</span>
+        <span className="sr-only">, after this</span> <span className="num font-medium">{pct(plan.hedgedAfter)}</span>
+        <span className="text-ink-soft"> of your stock value (adjusted for each stock&apos;s beta). Existing shorts count; only the gap is added.</span>
+      </p>
+
+      <div>
+        <SectionLabel className="mb-2">Legs</SectionLabel>
+        <ul className="divide-y divide-border rounded-xl border border-border">
+          {plan.rows.map((r) => (
+            <li key={r.symbol} className={`p-4 ${r.rejected ? "text-ink-soft" : ""}`}>
+              <div className={`flex flex-wrap items-baseline justify-between gap-2 ${r.rejected ? "line-through" : ""}`}>
+                <span className="font-medium">
+                  {r.symbol} <span className="num text-sm font-normal text-ink-soft">{usd(r.valueUsd)}</span>
+                </span>
+                <span className="text-sm">
+                  Short {r.perpSymbol} perp
                   {r.method === "index" && (
                     <span className="ml-1 text-xs text-ink-soft">(index, β {r.beta}{r.lowConfidence ? ", low confidence" : ""})</span>
                   )}
-                </td>
-                <td className="num py-2.5 text-right">{qty(r.qty)}</td>
-                <td className="num py-2.5 text-right">{usd(r.notionalUsd)}</td>
-                <td className="num py-2.5 text-right">{usd(r.marginUsd)}</td>
-                <td className="num py-2.5 text-right">{usd(r.liquidationEstimate)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                </span>
+              </div>
+              <dl className="num mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-4">
+                <div>
+                  <dt className="font-sans text-ink-soft">Short size</dt>
+                  <dd>{qty(r.qty)}</dd>
+                </div>
+                <div>
+                  <dt className="font-sans text-ink-soft">Notional</dt>
+                  <dd>{usd(r.notionalUsd)}</dd>
+                </div>
+                <div>
+                  <dt className="font-sans text-ink-soft">Margin</dt>
+                  <dd>{usd(r.marginUsd)}</dd>
+                </div>
+                <div>
+                  <dt className="font-sans text-ink-soft">Liquidation (estimate)</dt>
+                  <dd>{usd(r.liquidationEstimate)}</dd>
+                </div>
+              </dl>
+            </li>
+          ))}
+        </ul>
       </div>
-      <p className="text-sm">
-        Already hedged <span className="num font-medium">{pct(plan.hedgedBefore)}</span> → after this <span className="num font-medium">{pct(plan.hedgedAfter)}</span>
-        <span className="text-ink-soft"> of your stock value (adjusted for each stock&apos;s beta). Existing shorts count; only the gap is added.</span>
-      </p>
       {plan.unhedgeable.length > 0 && <p className="text-sm text-ink-soft">No perp available for: {plan.unhedgeable.join(", ")}.</p>}
 
-      <div className="rounded-xl bg-paper p-5">
-        <h3 className="text-xs uppercase tracking-wider text-ink-soft">Costs</h3>
-        <dl className="mt-3 grid grid-cols-2 gap-y-2 text-sm sm:grid-cols-4">
+      <div className="rounded-xl bg-sand p-4 sm:p-5">
+        <SectionLabel>Costs</SectionLabel>
+        <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-sm sm:grid-cols-4">
           <div>
             <dt className="text-ink-soft">Trading fees</dt>
             <dd className="num">{usd(t.feesUsd, 4)}</dd>
@@ -79,20 +89,32 @@ export function ShieldPlanView({ plan }: { plan: ShieldPlan }) {
       )}
 
       <div>
-        <h3 className="text-xs uppercase tracking-wider text-ink-soft">If the stocks move (estimate)</h3>
-        <div className="mt-2 grid grid-cols-3 gap-3">
-          {plan.scenarios.map((s) => (
-            <div key={s.shock} className="rounded-xl bg-paper p-4">
-              <p className="font-medium">{Number(s.shock) > 0 ? "+" : ""}{pct(s.shock)}</p>
-              <p className="mt-2 text-xs text-ink-soft">Stocks <span className="num">{signedUsd(s.spotUsd)}</span></p>
-              <p className="text-xs text-ink-soft">Hedge <span className="num">{signedUsd(s.hedgeUsd)}</span></p>
-              <p className={`mt-1 text-sm ${Number(s.netUsd) < 0 ? "text-rose" : "text-forest"}`}>Net <span className="num">{signedUsd(s.netUsd)}</span></p>
-            </div>
-          ))}
+        <SectionLabel className="mb-2">If the stocks move (estimate)</SectionLabel>
+        <div className="overflow-x-auto rounded-xl border border-border">
+          <table className="w-full text-sm">
+            <thead className="text-left text-xs text-ink-soft">
+              <tr>
+                <th scope="col" className="px-3 py-2 font-normal">Move</th>
+                <th scope="col" className="px-3 py-2 text-right font-normal">Stocks</th>
+                <th scope="col" className="px-3 py-2 text-right font-normal">Hedge</th>
+                <th scope="col" className="px-3 py-2 text-right font-normal">Net</th>
+              </tr>
+            </thead>
+            <tbody>
+              {plan.scenarios.map((s) => (
+                <tr key={s.shock} className="border-t border-border">
+                  <th scope="row" className="num px-3 py-2 text-left font-medium">{Number(s.shock) > 0 ? "+" : ""}{pct(s.shock)}</th>
+                  <td className="num px-3 py-2 text-right">{signedUsd(s.spotUsd)}</td>
+                  <td className="num px-3 py-2 text-right">{signedUsd(s.hedgeUsd)}</td>
+                  <td className={`num px-3 py-2 text-right font-medium ${Number(s.netUsd) < 0 ? "text-rose" : "text-forest"}`}>{signedUsd(s.netUsd)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </div>
       {plan.reasons.length > 0 && (
-        <ul className="space-y-1 text-sm text-rose">
+        <ul className="space-y-1 text-sm text-rose" role="alert">
           {plan.reasons.map((r) => (
             <li key={r}>{r}</li>
           ))}
