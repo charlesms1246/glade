@@ -1,3 +1,7 @@
+import { Card } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Pill } from "@/components/ui/badge";
+import { Stat } from "@/components/ui/stat";
 import { signedPct, usd } from "@/lib/client/format";
 import type { BellReportCard } from "@/lib/server/bell-reports";
 import type { BellAggregate } from "@/lib/server/bell-summary";
@@ -7,81 +11,78 @@ const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { weekday
 export function BellAccuracy({ a }: { a: BellAggregate }) {
   if (a.reports === 0) {
     return (
-      <p className="rounded-2xl bg-sand p-6 text-ink-soft">
-        No Bell reports yet. A report is written 5 minutes after each open for every Shield until the bell, comparing the
-        estimate with where the stock actually opened.
-      </p>
+      <EmptyState title="No Bell reports yet">
+        A report is written 5 minutes after each open for every Shield until the bell, comparing the estimate with where the
+        stock actually opened.
+      </EmptyState>
     );
   }
   return (
-    <dl className="grid grid-cols-3 gap-4">
-      {[
-        ["Reports", String(a.reports)],
-        ["Mean estimate error", a.meanAbsErrorBp === null ? "—" : `${a.meanAbsErrorBp} bp`],
-        ["Opened inside the ± band", a.hitRate === null ? "—" : `${(Number(a.hitRate) * 100).toFixed(0)}%`],
-      ].map(([label, v]) => (
-        <div key={label} className="rounded-2xl bg-sand p-5">
-          <dt className="text-xs uppercase tracking-wider text-ink-soft">{label}</dt>
-          <dd className="num mt-1 font-display text-3xl text-forest-deep">{v}</dd>
-        </div>
-      ))}
-    </dl>
+    <Card>
+      <dl className="grid grid-cols-1 gap-6 sm:grid-cols-3">
+        <Stat label="Reports" value={String(a.reports)} />
+        <Stat label="Mean estimate error" value={a.meanAbsErrorBp === null ? "—" : `${a.meanAbsErrorBp} bp`} />
+        <Stat label="Opened inside the ± band" value={a.hitRate === null ? "—" : `${(Number(a.hitRate) * 100).toFixed(0)}%`} />
+      </dl>
+    </Card>
   );
 }
 
 export function BellReportCards({ cards }: { cards: BellReportCard[] }) {
   if (cards.length === 0) {
-    return <p className="rounded-2xl bg-sand p-6 text-ink-soft">You have no Bell reports yet. Shield until the bell during a closure to get one.</p>;
+    return (
+      <EmptyState title="No reports of your own yet">Shield until the bell during a closure to get one.</EmptyState>
+    );
   }
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
-      {cards.map((c, i) => (
-        <article key={`${c.closeAt}-${i}`} className="rounded-2xl border border-sand-deep bg-white/80 p-6">
-          <p className="text-xs uppercase tracking-wider text-ink-soft">
-            {c.kind} closure · {day(c.closeAt)} → {day(c.openAt)}
-          </p>
-          <ul className="mt-4 space-y-3">
-            {c.legs.map((l) => (
-              <li key={l.symbol}>
-                <p className="font-display text-xl">{l.symbol}</p>
-                <dl className="mt-1 grid grid-cols-3 gap-2 text-sm">
-                  <div>
-                    <dt className="text-xs text-ink-soft">Estimate</dt>
-                    <dd className="num">
-                      {signedPct(l.estGap)}
-                      {l.band && <span className="text-ink-soft"> ±{(Number(l.band) * 100).toFixed(1)}%</span>}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-ink-soft">Opened</dt>
-                    <dd className="num">{signedPct(l.realisedGap)}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-ink-soft">Hedge P&amp;L</dt>
-                    <dd className="num">{usd(l.hedgePnl)}</dd>
-                  </div>
-                </dl>
-              </li>
-            ))}
-          </ul>
-          <dl className="mt-5 grid grid-cols-2 gap-2 border-t border-sand-deep pt-4 text-sm">
-            <div>
-              <dt className="text-xs text-ink-soft">Gap: estimate / actual</dt>
-              <dd className="num">
-                {usd(c.estGapUsd)} / {usd(c.realGapUsd)}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs text-ink-soft">Costs (fees, funding)</dt>
-              <dd className="num">{usd(c.costUsd)}</dd>
-            </div>
-            <div className="col-span-2">
-              <dt className="text-xs text-ink-soft">Net saved by the hedge</dt>
-              <dd className={`num text-lg ${Number(c.savedUsd) < 0 ? "text-rose" : "text-forest"}`}>{usd(c.savedUsd)}</dd>
-            </div>
-          </dl>
-        </article>
-      ))}
-    </div>
+    <ol className="relative space-y-5 border-l border-border pl-6">
+      {cards.map((c, i) => {
+        const saved = Number(c.savedUsd);
+        return (
+          <li key={`${c.closeAt}-${i}`} className="relative">
+            <span aria-hidden className={`absolute -left-[1.85rem] top-6 h-3 w-3 rounded-full border-2 border-paper ${saved < 0 ? "bg-rose" : "bg-forest"}`} />
+            <Card as="article">
+              <div className="flex flex-wrap items-center gap-2">
+                <Pill tone="neutral">{c.kind} closure</Pill>
+                <p className="label">
+                  {day(c.closeAt)} → {day(c.openAt)}
+                </p>
+              </div>
+              <ul className="mt-4 divide-y divide-border">
+                {c.legs.map((l) => (
+                  <li key={l.symbol} className="py-3 first:pt-0">
+                    <p className="headline">{l.symbol}</p>
+                    <dl className="mt-2 grid grid-cols-3 gap-2 text-sm">
+                      <div>
+                        <dt className="label">Estimate</dt>
+                        <dd className="num mt-1">
+                          {signedPct(l.estGap)}
+                          {l.band && <span className="text-ink-soft"> ±{(Number(l.band) * 100).toFixed(1)}%</span>}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="label">Opened</dt>
+                        <dd className="num mt-1">{signedPct(l.realisedGap)}</dd>
+                      </div>
+                      <div>
+                        <dt className="label">Hedge P&amp;L</dt>
+                        <dd className="num mt-1">{usd(l.hedgePnl)}</dd>
+                      </div>
+                    </dl>
+                  </li>
+                ))}
+              </ul>
+              <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-4 border-t border-border pt-4 sm:grid-cols-3">
+                <Stat label="Gap: estimate / actual" value={<span className="text-base sm:text-lg">{usd(c.estGapUsd)} / {usd(c.realGapUsd)}</span>} />
+                <Stat label="Costs (fees, funding)" value={<span className="text-base sm:text-lg">{usd(c.costUsd)}</span>} />
+                <div className="col-span-2 sm:col-span-1">
+                  <Stat label="Net saved by the hedge" value={<span className={saved < 0 ? "text-rose" : undefined}>{usd(c.savedUsd)}</span>} />
+                </div>
+              </dl>
+            </Card>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
