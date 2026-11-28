@@ -1,5 +1,12 @@
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { Pill } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { PageHeader } from "@/components/ui/page-header";
+import { SectionLabel } from "@/components/ui/section-label";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Stat } from "@/components/ui/stat";
 import { apiCallStats, recentOrders, verifyStats } from "@/lib/server/verify";
 
 const REPO = "https://github.com/charlesms1246/glade/blob/main";
@@ -34,10 +41,43 @@ const evidence = [
 const STATUS_TEXT: Record<string, string> = { done: "filled", failed: "failed", rejected: "refused by policy", pending: "queued", executing: "in progress" };
 
 function Badge({ s }: { s: string }) {
-  return <span className={`rounded-full px-2 py-0.5 text-xs ${s === "live" ? "bg-forest text-paper" : "bg-moss/20 text-forest"}`}>{s}</span>;
+  return <Pill tone={s === "live" ? "forest" : "moss"}>{s}</Pill>;
 }
 
+const layers = [
+  { n: 1, title: "tm-client guard", where: "packages/tm-client", what: "Throws on any production write (orders, executes, transfers) before a request is sent." },
+  { n: 2, title: "Executor guard", where: "apps/worker", what: "The executor runs only against the paper venue and refuses a production environment." },
+  { n: 3, title: "Mandate check", where: "packages/engine", what: "Signing policy: short or reduce-only perps only, no spot, no transfers, leverage caps." },
+] as const;
+
+function Layers() {
+  return (
+    <ol className="grid gap-3 md:grid-cols-[1fr_auto_1fr_auto_1fr] md:items-stretch" aria-label="Three layers that refuse real-money orders, in order">
+      {layers.flatMap((l, i) => [
+        <li key={l.n} className="contents">
+          <Card as="div" className="h-full">
+            <p className="label text-forest">Layer {l.n}</p>
+            <h3 className="headline mt-2">{l.title}</h3>
+            <p className="num mt-1 text-xs text-ink-soft">{l.where}</p>
+            <p className="mt-3 text-sm text-ink-soft">{l.what}</p>
+          </Card>
+        </li>,
+        ...(i < layers.length - 1
+          ? [
+              <li key={`a${l.n}`} aria-hidden className="flex items-center justify-center text-forest">
+                <span className="rotate-90 text-xl md:rotate-0">→</span>
+              </li>,
+            ]
+          : []),
+      ])}
+    </ol>
+  );
+}
+
+const th = "label whitespace-nowrap py-2 pr-4 font-medium";
+const thr = `${th} text-right`;
 const classes = ["2xx", "4xx", "5xx"] as const;
+const ts = (iso: string) => iso.slice(0, 19).replace("T", " ");
 
 async function Evidence() {
   await connection();
@@ -45,79 +85,95 @@ async function Evidence() {
   const split = (o: Record<string, number>) => classes.map((c) => `${o[c] ?? 0}`).join(" / ");
   return (
     <>
-      <h2 className="mt-12 font-display text-2xl">Recent orders</h2>
-      <p className="mt-2 text-sm text-ink-soft">
-        The last 20 orders across all users, anonymous. Paper fills on live True Markets prices (no real money), so there is no
-        on-chain explorer link.
-      </p>
-      {orders.length === 0 ? (
-        <p className="mt-4 rounded-2xl bg-sand p-5 text-ink-soft">No orders yet.</p>
-      ) : (
-        <div className="mt-4 overflow-x-auto rounded-2xl border border-sand-deep bg-white/80 p-5">
-          <table className="w-full text-left text-sm">
-            <thead className="text-xs uppercase tracking-wider text-ink-soft">
-              <tr>
-                <th className="pb-2 pr-4 font-normal">Time (UTC)</th>
-                <th className="pb-2 pr-4 font-normal">Symbol</th>
-                <th className="pb-2 pr-4 font-normal">Side</th>
-                <th className="pb-2 pr-4 text-right font-normal">Qty</th>
-                <th className="pb-2 pr-4 text-right font-normal">Fill price</th>
-                <th className="pb-2 pr-4 font-normal">Status</th>
-                <th className="pb-2 pr-4 font-normal">Reduce-only</th>
-                <th className="pb-2 font-normal">Source</th>
-              </tr>
-            </thead>
-            <tbody>
-              {orders.map((r, i) => (
-                <tr key={`${r.at}-${i}`} className="border-t border-sand-deep">
-                  <td className="num py-2 pr-4 text-xs">{r.at.slice(0, 19).replace("T", " ")}</td>
-                  <td className="py-2 pr-4">{r.symbol}</td>
-                  <td className="py-2 pr-4">{r.side}</td>
-                  <td className="num py-2 pr-4 text-right">{r.qty}</td>
-                  <td className="num py-2 pr-4 text-right">{r.price ? `$${Number(r.price).toFixed(2)}` : "—"}</td>
-                  <td className="py-2 pr-4">{r.status}</td>
-                  <td className="py-2 pr-4">{r.reduceOnly ? "yes" : "no"}</td>
-                  <td className="py-2">{r.source}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <section className="mt-14" aria-labelledby="orders-h">
+        <SectionLabel n={2}>Recent orders</SectionLabel>
+        <h2 id="orders-h" className="title mt-2">
+          Recent orders
+        </h2>
+        <p className="mt-2 max-w-3xl text-sm text-ink-soft">
+          The last 20 orders across all users, anonymous. Paper fills on live True Markets prices (no real money), so there is
+          no on-chain explorer link.
+        </p>
+        <div className="mt-4">
+          {orders.length === 0 ? (
+            <EmptyState title="No orders yet" />
+          ) : (
+            <Card className="overflow-x-auto">
+              <table className="w-full min-w-[40rem] text-left text-sm">
+                <caption className="sr-only">Last 20 paper orders</caption>
+                <thead>
+                  <tr>
+                    <th scope="col" className={th}>Time (UTC)</th>
+                    <th scope="col" className={th}>Symbol</th>
+                    <th scope="col" className={th}>Side</th>
+                    <th scope="col" className={thr}>Qty</th>
+                    <th scope="col" className={thr}>Fill price</th>
+                    <th scope="col" className={th}>Status</th>
+                    <th scope="col" className={th}>Reduce-only</th>
+                    <th scope="col" className="label whitespace-nowrap py-2 font-medium">Source</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {orders.map((r, i) => (
+                    <tr key={`${r.at}-${i}`} className="border-t border-border">
+                      <td className="num whitespace-nowrap py-2 pr-4 text-xs">{ts(r.at)}</td>
+                      <td className="py-2 pr-4 font-medium">{r.symbol}</td>
+                      <td className="py-2 pr-4">{r.side}</td>
+                      <td className="num py-2 pr-4 text-right">{r.qty}</td>
+                      <td className="num py-2 pr-4 text-right">{r.price ? `$${Number(r.price).toFixed(2)}` : "—"}</td>
+                      <td className="py-2 pr-4">{r.status}</td>
+                      <td className="py-2 pr-4">{r.reduceOnly ? "yes" : "no"}</td>
+                      <td className="py-2">{r.source}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Card>
+          )}
         </div>
-      )}
+      </section>
 
-      <h2 className="mt-12 font-display text-2xl">True Markets API calls</h2>
-      <p className="mt-2 text-sm text-ink-soft">
-        Environment: <strong className="text-ink">{api.env === "prod" ? "production, read-only" : "UAT, paper funds"}</strong>.
-        Calls made by the Glade worker, counted by endpoint (no ids, queries or payloads are stored). Today (UTC):{" "}
-        <span className="num">{api.todayTotal}</span> · since launch: <span className="num">{api.total}</span>. Columns show
-        2xx / 4xx / 5xx.
-      </p>
-      {api.rows.length === 0 ? (
-        <p className="mt-4 rounded-2xl bg-sand p-5 text-ink-soft">No calls recorded yet.</p>
-      ) : (
-        <div className="mt-4 overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="text-xs uppercase tracking-wider text-ink-soft">
-              <tr>
-                <th className="py-2 pr-4 font-normal">Endpoint</th>
-                <th className="py-2 pr-4 text-right font-normal">Today</th>
-                <th className="py-2 text-right font-normal">Since launch</th>
-              </tr>
-            </thead>
-            <tbody>
-              {api.rows.map((r) => (
-                <tr key={`${r.method} ${r.route}`} className="border-t border-sand-deep/70">
-                  <td className="num py-2 pr-4 text-xs">
-                    {r.method} {r.route}
-                  </td>
-                  <td className="num py-2 pr-4 text-right text-xs">{split(r.today)}</td>
-                  <td className="num py-2 text-right text-xs">{split(r.total)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <section className="mt-14" aria-labelledby="calls-h">
+        <SectionLabel n={3}>True Markets API calls</SectionLabel>
+        <h2 id="calls-h" className="title mt-2">
+          True Markets API calls
+        </h2>
+        <p className="mt-2 max-w-3xl text-sm text-ink-soft">
+          Environment: <strong className="text-ink">{api.env === "prod" ? "production, read-only" : "UAT, paper funds"}</strong>.
+          Calls made by the Glade worker, counted by endpoint (no ids, queries or payloads are stored). Today (UTC):{" "}
+          <span className="num">{api.todayTotal}</span> · since launch: <span className="num">{api.total}</span>. Columns show
+          2xx / 4xx / 5xx.
+        </p>
+        <div className="mt-4">
+          {api.rows.length === 0 ? (
+            <EmptyState title="No calls recorded yet" />
+          ) : (
+            <Card className="overflow-x-auto">
+              <table className="w-full min-w-[28rem] text-left text-sm">
+                <caption className="sr-only">API calls by endpoint, split 2xx / 4xx / 5xx</caption>
+                <thead>
+                  <tr>
+                    <th scope="col" className={th}>Endpoint</th>
+                    <th scope="col" className={thr}>Today</th>
+                    <th scope="col" className="label whitespace-nowrap py-2 text-right font-medium">Since launch</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {api.rows.map((r) => (
+                    <tr key={`${r.method} ${r.route}`} className="border-t border-border">
+                      <td className="num py-2 pr-4 text-xs">
+                        {r.method} {r.route}
+                      </td>
+                      <td className="num whitespace-nowrap py-2 pr-4 text-right text-xs">{split(r.today)}</td>
+                      <td className="num whitespace-nowrap py-2 text-right text-xs">{split(r.total)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Card>
+          )}
         </div>
-      )}
+      </section>
     </>
   );
 }
@@ -126,133 +182,177 @@ async function Live() {
   await connection();
   const v = await verifyStats();
   const intents = Object.entries(v.intents).sort((a, b) => b[1] - a[1]);
+  const stats: [string, number][] = [
+    ["Gateway users linked", v.gatewayUsers],
+    ["Paper accounts", v.paperAccounts],
+    ["Paper orders filled", v.completedOrders],
+    ["Approved orders", Object.values(v.intents).reduce((a, b) => a + b, 0)],
+  ];
   return (
     <>
-      <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        {[
-          ["Gateway users linked", v.gatewayUsers],
-          ["Paper accounts", v.paperAccounts],
-          ["Paper orders filled", v.completedOrders],
-          ["Approved orders", Object.values(v.intents).reduce((a, b) => a + b, 0)],
-        ].map(([label, n]) => (
-          <div key={label} className="rounded-2xl bg-sand p-5">
-            <dt className="text-xs uppercase tracking-wider text-ink-soft">{label}</dt>
-            <dd className="num mt-1 font-display text-3xl text-forest-deep">{n}</dd>
-          </div>
-        ))}
-      </dl>
-      <p className="mt-3 text-sm text-ink-soft">
-        Orders by outcome: {intents.map(([s, n]) => `${n} ${STATUS_TEXT[s] ?? s}`).join(" · ") || "none yet"}.
-      </p>
+      <Card>
+        <dl className="grid grid-cols-2 gap-6 lg:grid-cols-4">
+          {stats.map(([label, n]) => (
+            <Stat key={label} label={label} value={n} />
+          ))}
+        </dl>
+        <p className="mt-5 border-t border-border pt-4 text-sm text-ink-soft">
+          Orders by outcome: {intents.map(([s, n]) => `${n} ${STATUS_TEXT[s] ?? s}`).join(" · ") || "none yet"}.
+        </p>
+      </Card>
 
-      <h2 className="mt-12 font-display text-2xl">Last 10 paper fills</h2>
-      {v.recent.length === 0 ? (
-        <p className="mt-4 rounded-2xl bg-sand p-5 text-ink-soft">No fills yet.</p>
-      ) : (
-        <div className="mt-4 overflow-x-auto rounded-2xl border border-sand-deep bg-white/80 p-5">
-          <table className="w-full text-left text-sm">
-            <thead className="text-xs uppercase tracking-wider text-ink-soft">
-              <tr>
-                <th className="pb-2 pr-4 font-normal">Time (UTC)</th>
-                <th className="pb-2 pr-4 font-normal">Mode</th>
-                <th className="pb-2 pr-4 font-normal">Order</th>
-                <th className="pb-2 pr-4 text-right font-normal">Qty</th>
-                <th className="pb-2 pr-4 text-right font-normal">Price</th>
-                <th className="pb-2 text-right font-normal">Fee</th>
-              </tr>
-            </thead>
-            <tbody>
-              {v.recent.map((r) => (
-                <tr key={`${r.at}-${r.symbol}-${r.qty}`} className="border-t border-sand-deep">
-                  <td className="num py-2 pr-4 text-xs">{r.at.slice(0, 19).replace("T", " ")}</td>
-                  <td className="py-2 pr-4">{r.mode}</td>
-                  <td className="py-2 pr-4">
-                    {r.side} {r.symbol} {r.instrument}
-                  </td>
-                  <td className="num py-2 pr-4 text-right">{r.qty}</td>
-                  <td className="num py-2 pr-4 text-right">{r.price ? `$${Number(r.price).toFixed(2)}` : "—"}</td>
-                  <td className="num py-2 text-right">{r.fee ? `$${Number(r.fee).toFixed(4)}` : "—"}</td>
+      <h3 className="headline mt-8">Last 10 paper fills</h3>
+      <div className="mt-4">
+        {v.recent.length === 0 ? (
+          <EmptyState title="No fills yet" />
+        ) : (
+          <Card className="overflow-x-auto">
+            <table className="w-full min-w-[32rem] text-left text-sm">
+              <caption className="sr-only">Last 10 paper fills</caption>
+              <thead>
+                <tr>
+                  <th scope="col" className={th}>Time (UTC)</th>
+                  <th scope="col" className={th}>Mode</th>
+                  <th scope="col" className={th}>Order</th>
+                  <th scope="col" className={thr}>Qty</th>
+                  <th scope="col" className={thr}>Price</th>
+                  <th scope="col" className="label py-2 text-right font-medium">Fee</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+              </thead>
+              <tbody>
+                {v.recent.map((r) => (
+                  <tr key={`${r.at}-${r.symbol}-${r.qty}`} className="border-t border-border">
+                    <td className="num whitespace-nowrap py-2 pr-4 text-xs">{ts(r.at)}</td>
+                    <td className="py-2 pr-4">{r.mode}</td>
+                    <td className="py-2 pr-4">
+                      {r.side} {r.symbol} {r.instrument}
+                    </td>
+                    <td className="num py-2 pr-4 text-right">{r.qty}</td>
+                    <td className="num py-2 pr-4 text-right">{r.price ? `$${Number(r.price).toFixed(2)}` : "—"}</td>
+                    <td className="num py-2 text-right">{r.fee ? `$${Number(r.fee).toFixed(4)}` : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+        )}
+      </div>
     </>
   );
 }
 
 export default function VerifyPage() {
   return (
-    <div className="mx-auto max-w-5xl px-6 py-16">
-      <h1 className="font-display text-4xl tracking-tight text-forest-deep">Verify</h1>
-      <p className="mt-3 max-w-3xl text-ink-soft">
-        Market data comes live from True Markets production. Execution runs on a paper venue that mirrors the Gateway order
-        API and fills at those live prices: <strong className="text-ink">no real money</strong>. Production orders are
-        refused in code, at every layer listed below.
-      </p>
+    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12">
+      <PageHeader
+        label="Verify · for judges"
+        title={
+          <>
+            Check it <em>yourself</em>
+          </>
+        }
+        description={
+          <>
+            Market data comes live from True Markets production. Execution runs on a paper venue that mirrors the Gateway order
+            API and fills at those live prices: <strong className="text-ink">no real money</strong>. Production orders are
+            refused in code, at every layer listed below.
+          </>
+        }
+      />
 
-      <section className="mt-10">
-        <Suspense fallback={<div className="h-28 animate-pulse rounded-2xl bg-sand" />}>
-          <Live />
-        </Suspense>
+      <section className="mt-10" aria-labelledby="live-h">
+        <SectionLabel n={1}>Live stats</SectionLabel>
+        <h2 id="live-h" className="sr-only">
+          Live stats
+        </h2>
+        <div className="mt-4">
+          <Suspense fallback={<Skeleton className="h-40 w-full" />}>
+            <Live />
+          </Suspense>
+        </div>
       </section>
 
-      <Suspense fallback={<div className="mt-12 h-28 animate-pulse rounded-2xl bg-sand" />}>
+      <Suspense fallback={<Skeleton className="mt-14 h-40 w-full" />}>
         <Evidence />
       </Suspense>
 
-      <h2 className="mt-14 font-display text-2xl">True Markets endpoints</h2>
-      <p className="mt-2 text-sm text-ink-soft">
-        All calls go through one typed client generated from the published OpenAPI specs. &ldquo;Live&rdquo;: called against True
-        Markets now. &ldquo;Paper&rdquo;: the same request and response shapes, served by the paper venue.
-      </p>
-      <div className="mt-4 overflow-x-auto">
-        <table className="w-full text-left text-sm">
-          <thead className="text-xs uppercase tracking-wider text-ink-soft">
-            <tr>
-              <th className="py-2 pr-4 font-normal">Endpoint</th>
-              <th className="py-2 pr-4 font-normal">Used for</th>
-              <th className="py-2 font-normal">Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {endpoints.map(([ep, use, s]) => (
-              <tr key={ep} className="border-t border-sand-deep/70">
-                <td className="num py-3 pr-4 text-xs">{ep}</td>
-                <td className="py-3 pr-4 text-ink-soft">{use}</td>
-                <td className="py-3">
-                  <Badge s={s} />
-                </td>
-              </tr>
+      <section className="mt-14" aria-labelledby="layers-h">
+        <SectionLabel n={4}>How protection is enforced</SectionLabel>
+        <h2 id="layers-h" className="title mt-2">
+          Where real money is refused
+        </h2>
+        <p className="mt-2 max-w-3xl text-sm text-ink-soft">
+          Every order passes three independent checks. Any one of them stops a production write or a trade the mandate does not
+          allow.
+        </p>
+        <div className="mt-5">
+          <Layers />
+        </div>
+        <Card tone="sunken" className="mt-5">
+          <p className="label">Source</p>
+          <ul className="mt-3 space-y-2 text-sm">
+            {guards.map(([path, what]) => (
+              <li key={path}>
+                <a href={`${REPO}/${path}`} className="num break-all text-xs text-forest underline underline-offset-2" target="_blank" rel="noreferrer">
+                  {path}
+                </a>{" "}
+                <span className="text-ink-soft">· {what}</span>
+              </li>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </ul>
+        </Card>
+      </section>
 
-      <h2 className="mt-14 font-display text-2xl">Where real money is refused</h2>
-      <ul className="mt-4 space-y-2 text-sm">
-        {guards.map(([path, what]) => (
-          <li key={path}>
-            <a href={`${REPO}/${path}`} className="num text-xs text-forest underline" target="_blank" rel="noreferrer">
-              {path}
-            </a>{" "}
-            <span className="text-ink-soft">· {what}</span>
-          </li>
-        ))}
-      </ul>
+      <section className="mt-14" aria-labelledby="endpoints-h">
+        <SectionLabel n={5}>Endpoints</SectionLabel>
+        <h2 id="endpoints-h" className="title mt-2">
+          True Markets endpoints
+        </h2>
+        <p className="mt-2 max-w-3xl text-sm text-ink-soft">
+          All calls go through one typed client generated from the published OpenAPI specs. &ldquo;Live&rdquo;: called against
+          True Markets now. &ldquo;Paper&rdquo;: the same request and response shapes, served by the paper venue.
+        </p>
+        <Card className="mt-4 overflow-x-auto">
+          <table className="w-full min-w-[34rem] text-left text-sm">
+            <caption className="sr-only">True Markets endpoints, what they are used for, and live or paper status</caption>
+            <thead>
+              <tr>
+                <th scope="col" className={th}>Endpoint</th>
+                <th scope="col" className={th}>Used for</th>
+                <th scope="col" className="label py-2 font-medium">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {endpoints.map(([ep, use, st]) => (
+                <tr key={ep} className="border-t border-border">
+                  <td className="num py-3 pr-4 text-xs">{ep}</td>
+                  <td className="py-3 pr-4 text-ink-soft">{use}</td>
+                  <td className="py-3">
+                    <Badge s={st} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+      </section>
 
-      <h2 className="mt-14 font-display text-2xl">Evidence from live market data</h2>
-      <ul className="mt-4 space-y-2 text-sm">
-        {evidence.map(([file, what]) => (
-          <li key={file}>
-            <a href={`/evidence/${file}`} className="num text-xs text-forest underline">
-              {file}
-            </a>{" "}
-            <span className="text-ink-soft">· {what}</span>
-          </li>
-        ))}
-      </ul>
+      <section className="mt-14" aria-labelledby="evidence-h">
+        <SectionLabel n={6}>Evidence</SectionLabel>
+        <h2 id="evidence-h" className="title mt-2">
+          Evidence from live market data
+        </h2>
+        <ul className="mt-4 grid gap-3 md:grid-cols-2">
+          {evidence.map(([file, what]) => (
+            <li key={file}>
+              <a href={`/evidence/${file}`} className="block h-full rounded-2xl border border-border bg-surface p-5 transition-colors hover:bg-sand">
+                <span className="num break-all text-xs text-forest underline underline-offset-2">{file}</span>
+                <span className="mt-2 block text-sm text-ink-soft">{what}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
     </div>
   );
 }
