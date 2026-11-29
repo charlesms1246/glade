@@ -4,12 +4,12 @@ import { verifyRegistrationResponse, type RegistrationResponseJSON } from "@simp
 import { fail, json } from "@/lib/server/api";
 import { db } from "@/lib/server/db";
 import { startSession } from "@/lib/server/session";
-import { signupLimited } from "@/lib/server/signup-limit";
+import { globalSignupLimited, signupLimited } from "@/lib/server/signup-limit";
 import { rp, takeChallenge } from "@/lib/server/webauthn";
 import { readJson } from "@/lib/server/body";
 
 export async function POST(req: Request) {
-  const limited = signupLimited("verify", req);
+  const limited = signupLimited("verify", req) ?? (await globalSignupLimited());
   if (limited) return limited;
   const pending = await takeChallenge("register");
   if (!pending?.uid) return fail(400, "The passkey request expired. Try again.");

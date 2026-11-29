@@ -77,10 +77,22 @@ export async function perpListings(): Promise<PerpListing[]> {
   return rows.map((r) => ({ asset_id: r.assetId, symbol: r.symbol, max_leverage: r.maxLeverage ?? undefined }));
 }
 
-/** Last traded price (spot) or mark (perp), as a decimal string. */
+const LIVE_PRICE_TTL_MS = 5_000;
+const livePrices = new Map<string, { at: number; px: Promise<string | null> }>();
+
+/** Last traded price (spot) or mark (perp), as a decimal string. Shared for 5 s per process (also while in flight). */
 export async function livePrice(symbol: string, assetClass: "spot" | "perp"): Promise<string | null> {
-  const r = await tmPublic().prices(symbol, assetClass);
-  return r.candles?.find((c) => c.interval === "1h")?.closePrice ?? r.candles?.[0]?.closePrice ?? null;
+  const key = `${symbol.toUpperCase()}:${assetClass}`;
+  const hit = livePrices.get(key);
+  if (hit && Date.now() - hit.at < LIVE_PRICE_TTL_MS) return hit.px;
+  const px = tmPublic()
+    .prices(symbol, assetClass)
+    .then((r) => r.candles?.find((c) => c.interval === "1h")?.closePrice ?? r.candles?.[0]?.closePrice ?? null);
+  livePrices.set(key, { at: Date.now(), px });
+  // A failed lookup is not cached.
+  px.catch(() => livePrices.get(key)?.px === px && livePrices.delete(key));
+  if (livePrices.size > 1000) for (const [k, v] of livePrices) if (Date.now() - v.at >= LIVE_PRICE_TTL_MS) livePrices.delete(k);
+  return px;
 }
 
 /** Hourly funding rate per perp symbol (positive means shorts receive). */
