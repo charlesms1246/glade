@@ -42,7 +42,7 @@ export async function runFloorJob(deps: FloorJobDeps, now: Date): Promise<{ trad
       for (const s of await deps.strandedHedges()) {
         try {
           if (await deps.hasOpenIntents(s.userId)) continue;
-          const drafts = closeDrafts(s.positions);
+          const drafts = closeDrafts(s.positions, deps.params);
           if (drafts.length === 0) continue;
           const explanation = "Your Floor mandate is no longer active, so the hedge it opened is being closed (reduce-only).";
           await deps.insertIntents(s.userId, drafts, { explanation });

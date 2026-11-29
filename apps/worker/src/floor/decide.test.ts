@@ -1,7 +1,7 @@
 import { dec } from "@glade/shared";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { decideFloor, type FloorInputs, type FloorMandate, type FloorParams } from "./decide";
+import { closeDrafts, decideFloor, type FloorInputs, type FloorMandate, type FloorParams } from "./decide";
 
 const mandate: FloorMandate = {
   floorPct: "0.85",
@@ -122,5 +122,48 @@ describe("decideFloor guards", () => {
     expect(d.warnings).toHaveLength(2);
     expect(d.warnings[0]).toMatch(/NVDA short is 5\.0% from its liquidation price/);
     expect(d.warnings[1]).toMatch(/funding costs 88% a year/);
+  });
+});
+
+describe("decideFloor with holdings sharing one perp", () => {
+  const spMandate = { ...mandate, allowedPerps: ["perp-sp"] };
+  const shared = (short = "0"): FloorInputs => ({
+    equity: "900",
+    holdings: [
+      { asset_id: "a1", economic_asset_id: "e1", symbol: "AMD", value: "450" },
+      { asset_id: "a2", economic_asset_id: "e2", symbol: "INTC", value: "450" },
+    ],
+    positions: short === "0" ? [] : [{ asset_id: "perp-sp", size: short, mark_price: "100" }],
+    perps,
+    marks: { "perp-sp": "100" },
+  });
+
+  it("opens one short for the total, then holds it once the position exists", () => {
+    const d1 = decideFloor(spMandate, state, shared(), params, now);
+    expect(d1.drafts).toEqual([{ kind: "open", assetId: "perp-sp", side: "sell", qty: "7", leverage: "2", reduceOnly: false, notionalUsd: "700.00", beta: "1" }]);
+    // Next tick, after the cooldown, with the 7-unit short open: on target, so no close and reopen.
+    const later = new Date(now.getTime() + 3600_000);
+    const d2 = decideFloor(spMandate, { ...state, lastTradeAt: now, tradesToday: 1 }, shared("7"), params, later);
+    expect(d2.drafts).toEqual([]);
+    expect(d2.cppi.delta.isZero()).toBe(true);
+  });
+});
+
+describe("decideFloor per-order limit", () => {
+  const capped = { ...params, maxOrderUsd: "300" };
+
+  it("splits a large open into orders under the limit", () => {
+    const d = decideFloor(mandate, state, inputs("900", "900"), capped, now);
+    expect(d.drafts.map((x) => [x.kind, x.qty, x.notionalUsd])).toEqual([
+      ["open", "3", "300.00"],
+      ["increase", "3", "300.00"],
+      ["increase", "1", "100.00"],
+    ]);
+  });
+
+  it("splits a wind-down close of a large short into reduce-only orders under the limit", () => {
+    const drafts = closeDrafts([{ asset_id: "perp-nvda", size: "7.5", mark_price: "100" }], capped);
+    expect(drafts.map((x) => x.qty)).toEqual(["3", "3", "1.5"]);
+    expect(drafts.every((x) => x.side === "buy" && x.reduceOnly && dec(x.notionalUsd).lte(300))).toBe(true);
   });
 });

@@ -38,6 +38,8 @@ export interface FloorParams {
   minNotionalUsd: string;
   leverage: string;
   sizeStep: (perpAssetId: string) => string;
+  /** Per-order USD limit. Larger Floor orders are split into several orders under it. */
+  maxOrderUsd?: string;
 }
 
 export interface FloorDraft {
@@ -60,20 +62,47 @@ export interface FloorDecision {
   warnings: string[];
 }
 
-/** Reduce-only closes of exactly the given Floor-owned shorts. */
-export function closeDrafts(positions: FloorInputs["positions"]): FloorDraft[] {
+type SplitParams = Partial<Pick<FloorParams, "maxOrderUsd" | "sizeStep">>;
+
+/**
+ * Splits a draft into orders of at most `maxOrderUsd` each (sizes rounded down to the step, the last one takes the
+ * rest), so a large hedge can still be opened or closed one capped order at a time.
+ */
+function splitUnderCap(d: FloorDraft, mark: Decimal, p: SplitParams): FloorDraft[] {
+  const qty = dec(d.qty);
+  if (!p.maxOrderUsd || !p.sizeStep || mark.lte(0) || qty.mul(mark).lte(dec(p.maxOrderUsd))) return [d];
+  const chunk = floorToStep(dec(p.maxOrderUsd).div(mark), p.sizeStep(d.assetId));
+  if (chunk.lte(0)) return [d];
+  const out: FloorDraft[] = [];
+  for (let left = qty; left.gt(0); left = left.minus(chunk)) {
+    const q = Decimal.min(chunk, left);
+    // Only the first order of an opening split is an "open"; the rest add to it.
+    const kind = d.kind === "open" && out.length > 0 ? "increase" : d.kind;
+    out.push({ ...d, kind, qty: q.toString(), notionalUsd: q.mul(mark).toFixed(2, Decimal.ROUND_UP) });
+  }
+  return out;
+}
+
+/** Reduce-only closes of exactly the given Floor-owned shorts, split under the per-order limit when given. */
+export function closeDrafts(positions: FloorInputs["positions"], p: SplitParams = {}): FloorDraft[] {
   return positions
     .filter((x) => dec(x.size).gt(0))
-    .map((x) => ({
-      kind: "decrease" as const,
-      assetId: x.asset_id,
-      side: "buy" as const,
-      qty: dec(x.size).toString(),
-      leverage: null,
-      reduceOnly: true,
-      notionalUsd: dec(x.size).mul(dec(x.mark_price)).toFixed(2, Decimal.ROUND_UP),
-      beta: "1",
-    }));
+    .flatMap((x) =>
+      splitUnderCap(
+        {
+          kind: "decrease" as const,
+          assetId: x.asset_id,
+          side: "buy" as const,
+          qty: dec(x.size).toString(),
+          leverage: null,
+          reduceOnly: true,
+          notionalUsd: dec(x.size).mul(dec(x.mark_price)).toFixed(2, Decimal.ROUND_UP),
+          beta: "1",
+        },
+        dec(x.mark_price),
+        p,
+      ),
+    );
 }
 
 /** One Floor rebalance decision. Pure: the caller persists the new peak and trade bookkeeping. */
@@ -88,10 +117,24 @@ export function decideFloor(m: FloorMandate, state: CppiState, inp: FloorInputs,
   const allowed = legs.filter((l) => m.allowedPerps.includes(l.leg.perp_asset_id));
   for (const l of legs) if (!allowed.includes(l)) skipped.push(`${l.g.symbol}: ${l.leg.perp_symbol} perp not allowed by the mandate`);
 
+  // Holdings that hedge with the same perp (e.g. two stocks on SP500) share one short: one leg per perp, with the
+  // summed value and a value-weighted beta, so the shared position is counted once and targeted as a whole.
+  const perpLegs = new Map<string, { key: string; value: Decimal; betaValue: Decimal; beta: Decimal; n: number }>();
+  for (const l of allowed) {
+    const v = dec(l.g.value);
+    const cur = perpLegs.get(l.leg.perp_asset_id) ?? { key: l.leg.perp_asset_id, value: new Decimal(0), betaValue: new Decimal(0), beta: dec(l.leg.beta), n: 0 };
+    cur.value = cur.value.plus(v);
+    cur.betaValue = cur.betaValue.plus(v.mul(dec(l.leg.beta)));
+    cur.n++;
+    if (cur.n > 1 && cur.value.gt(0)) cur.beta = cur.betaValue.div(cur.value);
+    perpLegs.set(cur.key, cur);
+  }
+  const merged = [...perpLegs.values()];
+
   const riskyValue = allowed.reduce((a, l) => a.plus(l.g.value), new Decimal(0));
   const shortBy = new Map(inp.positions.map((x) => [x.asset_id, x]));
   const markOf = (id: string) => dec(shortBy.get(id)?.mark_price ?? inp.marks[id] ?? "0");
-  const hedgeNow = allowed.reduce((a, l) => a.plus(dec(shortBy.get(l.leg.perp_asset_id)?.size ?? "0").mul(markOf(l.leg.perp_asset_id))), new Decimal(0));
+  const hedgeNow = merged.reduce((a, l) => a.plus(dec(shortBy.get(l.key)?.size ?? "0").mul(markOf(l.key))), new Decimal(0));
 
   const cppi = cppiStep(
     state,
@@ -99,7 +142,7 @@ export function decideFloor(m: FloorMandate, state: CppiState, inp: FloorInputs,
       equity: inp.equity,
       riskyValue,
       hedgeNow,
-      legs: allowed.map((l) => ({ key: l.leg.perp_asset_id, beta: l.leg.beta, value: l.g.value })),
+      legs: merged.map((l) => ({ key: l.key, beta: l.beta, value: l.value })),
     },
     {
       base: m.baseUsd,
@@ -151,21 +194,20 @@ export function decideFloor(m: FloorMandate, state: CppiState, inp: FloorInputs,
       const qty = floorToStep(diff.abs(), p.sizeStep(t.key));
       if (qty.isZero() || qty.mul(mark).lt(dec(p.minNotionalUsd))) continue;
       if (!cppi.trade && diff.gt(0)) continue;
-      const beta = allowed.find((l) => l.leg.perp_asset_id === t.key)!.leg.beta.toString();
+      const beta = perpLegs.get(t.key)!.beta.toString();
       const notionalUsd = qty.mul(mark).toFixed(2, Decimal.ROUND_UP);
       const leverage = Decimal.min(dec(p.leverage), dec(m.leverageMax)).toString();
-      drafts.push(
-        diff.gt(0)
-          ? { kind: curSize.isZero() ? "open" : "increase", assetId: t.key, side: "sell", qty: qty.toString(), leverage, reduceOnly: false, notionalUsd, beta }
-          : { kind: "decrease", assetId: t.key, side: "buy", qty: Decimal.min(qty, curSize).toString(), leverage: null, reduceOnly: true, notionalUsd, beta },
-      );
+      const draft: FloorDraft = diff.gt(0)
+        ? { kind: curSize.isZero() ? "open" : "increase", assetId: t.key, side: "sell", qty: qty.toString(), leverage, reduceOnly: false, notionalUsd, beta }
+        : { kind: "decrease", assetId: t.key, side: "buy", qty: Decimal.min(qty, curSize).toString(), leverage: null, reduceOnly: true, notionalUsd, beta };
+      drafts.push(...splitUnderCap(draft, mark, p));
     }
   }
 
   // A Floor short on a perp that no held stock maps to any more (sold out, or mandate narrowed) is closed.
-  const legIds = new Set(allowed.map((l) => l.leg.perp_asset_id));
+  const legIds = new Set(perpLegs.keys());
   const orphans = inp.positions.filter((x) => !legIds.has(x.asset_id) && m.allowedPerps.includes(x.asset_id));
-  const orphanDrafts = closeDrafts(orphans);
+  const orphanDrafts = closeDrafts(orphans, p);
   drafts.push(...orphanDrafts);
   const orphanNote = orphanDrafts.length
     ? ` Closed the Floor hedge on ${orphans.map((x) => inp.perps.find((q) => q.asset_id === x.asset_id)?.symbol ?? x.asset_id).join(", ")}: no matching stock is held any more.`

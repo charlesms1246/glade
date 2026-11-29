@@ -297,7 +297,7 @@ export function startTrading(d: TradingDeps): () => void {
             logDecision(db, { userId: u, engineVersion: ENGINE_VERSION, action: dec_.drafts.length ? "floor_rebalance" : "floor_at_risk", explanation: dec_.explanation, inputs: { skipped: dec_.skipped }, outputs: { drafts: dec_.drafts, floor: dec_.cppi.floor.toString(), cushionRatio: dec_.cppi.cushionRatio.toString() } }).then(() =>
               publish(db, { type: "floor", data: { userId: u, explanation: dec_.explanation } }),
             ),
-          params: { band: String(env.FLOOR_BAND), cooldownSec: env.FLOOR_COOLDOWN_SEC, minNotionalUsd: String(env.MIN_PERP_NOTIONAL_USD), leverage: String(env.DEFAULT_LEVERAGE), sizeStep: () => PERP_SIZE_STEP },
+          params: { band: String(env.FLOOR_BAND), cooldownSec: env.FLOOR_COOLDOWN_SEC, minNotionalUsd: String(env.MIN_PERP_NOTIONAL_USD), leverage: String(env.DEFAULT_LEVERAGE), sizeStep: () => PERP_SIZE_STEP, maxOrderUsd: env.MAX_ORDER_USD },
           paused,
           atRiskLoggedAt,
           log: (event, fields) => log.warn(fields, event),
