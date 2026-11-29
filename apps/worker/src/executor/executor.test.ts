@@ -141,6 +141,15 @@ describe("Executor", () => {
     expect(h.calls.length).toBe(before);
   });
 
+  it("marks the intent done when it crashed after recording the fill", async () => {
+    const h = harness({});
+    await h.mem.repo.insertOrder({ intentId: "i1", attempt: 1, tmOrderId: "o1", status: "complete" });
+    await h.mem.repo.setIntentStatus("i1", "executing");
+    expect(await h.exec.execute(intent)).toMatchObject({ outcome: "complete", tmOrderId: "o1" });
+    expect(h.mem.intents.get("i1")).toBe("done");
+    expect(h.calls).toHaveLength(0);
+  });
+
   it("hands an unresolved order to the reconciler after the poll timeout", async () => {
     const h = harness({ "POST /orders": created(), "POST /orders/o1/execute": () => json(200, {}), "GET /orders/o1": () => json(200, { status: "pending" }) });
     expect(await h.exec.execute(intent)).toEqual({ outcome: "unknown", tmOrderId: "o1" });

@@ -112,7 +112,11 @@ export function createExecutor(venue: ExecVenue, deps: ExecutorDeps) {
         budget = 1;
       }
     }
-    if (last?.status === "complete") return { outcome: "complete", tmOrderId: last.tmOrderId!, row: last };
+    if (last?.status === "complete") {
+      // Crashed after recording the fill but before closing the intent.
+      await deps.repo.setIntentStatus(intent.id, "done");
+      return { outcome: "complete", tmOrderId: last.tmOrderId!, row: last };
+    }
     if (last?.status === "failed" && (last.raw as { reason?: string } | undefined)?.reason === "never executed") {
       // Crashed after retiring a never-executed order: the one recreate is still owed, nothing more.
       if (last.attempt >= MAX_ATTEMPTS) return neverExecuted(intent);

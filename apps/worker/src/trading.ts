@@ -103,8 +103,9 @@ export function startTrading(d: TradingDeps): () => void {
   // The executor's policy callback sees only the ExecIntent; the full stored row is looked up here.
   const inFlight = new Map<string, ClaimedIntent>();
   const verifiedMandates = new Set<string>();
+  const execRepo = executorRepo(db);
   const executor = createExecutor(venue, {
-    repo: executorRepo(db),
+    repo: execRepo,
     signerFor: (userId) => loadSigner(onboarding, masterKey, userId),
     authorize: async (ei) => {
       const row = inFlight.get(ei.id);
@@ -160,6 +161,7 @@ export function startTrading(d: TradingDeps): () => void {
     claim,
     execute,
     onResult: (i: ClaimedIntent, r: Awaited<ReturnType<typeof execute>>) => recordIntentResult(db, ENGINE_VERSION, i, r),
+    listOrders: (intentId: string) => execRepo.listOrders(intentId),
     log: (event: string, fields: Record<string, unknown>) => log.warn(fields, event),
   });
 

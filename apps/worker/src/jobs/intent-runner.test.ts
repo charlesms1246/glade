@@ -1,4 +1,8 @@
+import { generateSignerKeyPair } from "@glade/stamp";
 import { describe, expect, it } from "vitest";
+import { createExecutor } from "../executor/executor";
+import { memoryRepo } from "../executor/memory-repo";
+import type { ExecVenue } from "../executor/types";
 import { explainResult, runIntentsUntilEmpty, runPendingIntents, type ClaimedIntent } from "./intent-runner";
 
 const intent = (id: string): ClaimedIntent => ({
@@ -24,6 +28,7 @@ describe("intent runner", () => {
       claim: async () => [intent("a"), intent("b")],
       execute: async (i) => (seen.push(i.id), { outcome: "complete", tmOrderId: `o-${i.id}`, row: { intentId: i.id, attempt: 1, tmOrderId: `o-${i.id}`, status: "complete" } }),
       onResult: async (i, res) => void seen.push(`${i.id}:${res.outcome}`),
+      listOrders: async () => [],
     });
     expect(seen).toEqual(["a", "a:complete", "b", "b:complete"]);
     expect(r).toHaveLength(2);
@@ -38,8 +43,59 @@ describe("intent runner", () => {
         return { outcome: "rejected", reasons: ["no active mandate"] };
       },
       onResult: async (_i, res) => void outcomes.push(res.outcome),
+      listOrders: async () => [],
     });
     expect(outcomes).toEqual(["failed", "rejected"]);
+  });
+
+  it("leaves the intent for the reconciler when it throws after the order reached the venue", async () => {
+    const signer = generateSignerKeyPair();
+    const executed: string[] = [];
+    const venue: ExecVenue = {
+      forUser: () => ({
+        createOrder: async () => ({ order_id: "o1", status: "initialized", payloads: [{ digest: "d", payload: "tx\n" }] }),
+        executeOrder: async (id) => void executed.push(id),
+        getOrder: async () => ({ status: "complete" }),
+      }),
+    };
+    const mem = memoryRepo();
+    const repo = {
+      ...mem.repo,
+      // The database fails right after the order was sent for execution.
+      updateOrder: async (id: string, attempt: number, patch: Parameters<typeof mem.repo.updateOrder>[2]) => {
+        if (patch.status === "submitted") throw new Error("connection reset");
+        return mem.repo.updateOrder(id, attempt, patch);
+      },
+    };
+    const exec = createExecutor(venue, {
+      repo,
+      authorize: async () => ({ ok: true }),
+      signerFor: async () => signer,
+      config: { venue: "uat", tmEnv: "uat", maxOrderUsd: "100" },
+    });
+    const outcomes: string[] = [];
+    await runPendingIntents({
+      claim: async () => [intent("a")],
+      execute: (i) => exec.execute({ id: i.id, userId: i.userId, venueUserId: i.userId, assetId: i.assetId, side: i.side, qty: i.qty, qtyUnit: i.qtyUnit, leverage: 2, reduceOnly: false, notionalUsd: "10", venue: "defi" }),
+      onResult: async (_i, res) => void outcomes.push(res.outcome),
+      listOrders: mem.repo.listOrders,
+    });
+    expect(executed).toEqual(["o1"]);
+    expect(outcomes).toEqual(["unknown"]);
+    expect(mem.intents.get("a")).toBe("executing");
+  });
+
+  it("fails the intent after a throw when no order reached the venue", async () => {
+    const outcomes: string[] = [];
+    await runPendingIntents({
+      claim: async () => [intent("a")],
+      execute: async () => {
+        throw new Error("boom");
+      },
+      onResult: async (_i, res) => void outcomes.push(res.outcome),
+      listOrders: async () => [{ intentId: "a", attempt: 1, tmOrderId: "o1", status: "created" }],
+    });
+    expect(outcomes).toEqual(["failed"]);
   });
 
   it("explains results in plain English", () => {
@@ -69,6 +125,7 @@ describe("runIntentsUntilEmpty", () => {
       claim: async (n: number) => (sizes.push(n), queue.splice(0, n)),
       execute: async () => ({ outcome: "failed" as const, reason: "x" }),
       onResult: async () => {},
+      listOrders: async () => [],
     };
     expect(await runIntentsUntilEmpty(deps, 20)).toHaveLength(3);
     expect(sizes.every((n) => n === 1)).toBe(true);
