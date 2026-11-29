@@ -67,6 +67,31 @@ describe("TokenManager", () => {
     expect(Buffer.from(body.signature, "base64url")).toHaveLength(64);
   });
 
+  it("waits a growing cooldown after a failed mint instead of minting per request", async () => {
+    let mints = 0;
+    let ok = false;
+    const server = fakeServer({
+      "POST /v1/auth/api-key/token": () =>
+        ++mints && ok
+          ? json(200, { access_token: fakeJwt({ tm: { organization_id: ORG } }), expires_in: "2099-01-01T00:00:00Z" })
+          : json(401, { type: "unauthenticated", message: "bad key", request_id: "m" }),
+    });
+    const clock = { t: 1_000_000 };
+    const tokens = new TokenManager(apiKeyMinter({ restBase: BASE, key, fetch: server.fetch, now: () => clock.t }), () => clock.t);
+    for (let i = 0; i < 5; i++) await expect(tokens.get()).rejects.toMatchObject({ status: 401 });
+    expect(mints).toBe(1);
+    clock.t += 5_000;
+    await expect(tokens.get()).rejects.toMatchObject({ status: 401 });
+    expect(mints).toBe(2);
+    clock.t += 5_000; // second failure doubled the cooldown to 10 s
+    await expect(tokens.get()).rejects.toMatchObject({ status: 401 });
+    expect(mints).toBe(2);
+    clock.t += 5_000;
+    ok = true;
+    await expect(tokens.get()).resolves.toMatchObject({ claims: { organizationId: ORG } });
+    expect(mints).toBe(3);
+  });
+
   it("explains a non-organization key", async () => {
     const server = fakeServer({
       "POST /v1/auth/api-key/token": () =>
@@ -83,6 +108,15 @@ describe("http behaviour", () => {
     const t = setup({ "GET /v1/gateway/positions": () => (++n === 1 ? json(401, { type: "unauthenticated", message: "expired", request_id: "r1" }) : json(200, { positions: [] })) });
     await expect(t.client.forUser("u1").positions()).resolves.toEqual({ positions: [] });
     expect(t.mints()).toBe(2);
+  });
+
+  it("re-mints on 401 at most once a minute across requests", async () => {
+    const t = setup({ "GET /v1/gateway/positions": () => json(401, { type: "unauthenticated", message: "no", request_id: "r" }) });
+    for (let i = 0; i < 5; i++) await expect(t.client.forUser("u1").positions()).rejects.toMatchObject({ status: 401 });
+    expect(t.mints()).toBe(2);
+    t.clock.t += 61_000;
+    await expect(t.client.forUser("u1").positions()).rejects.toMatchObject({ status: 401 });
+    expect(t.mints()).toBe(3);
   });
 
   it("does not loop on repeated 401", async () => {

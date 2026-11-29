@@ -23,7 +23,7 @@ export function retryDelayMs(res: Response, now: number): number {
 }
 
 /**
- * A fetch that adds the org bearer token, re-mints once on 401, and waits out 429s
+ * A fetch that adds the org bearer token, re-mints once on 401 (unless the token is brand new), and waits out 429s
  * using X-RateLimit-Reset. Plug into openapi-fetch via `createClient({ fetch })`.
  */
 export function createTmFetch(opts: HttpOptions): (input: Request) => Promise<Response> {
@@ -54,8 +54,8 @@ export function createTmFetch(opts: HttpOptions): (input: Request) => Promise<Re
       });
       if (res.status === 401 && opts.tokens && !reminted) {
         reminted = true;
-        opts.tokens.invalidate(token);
-        continue;
+        // Retry only with a different token; a token just minted is not re-minted on every 401.
+        if (opts.tokens.invalidate(token)) continue;
       }
       if (res.status === 429 && rateRetries < max429) {
         rateRetries++;

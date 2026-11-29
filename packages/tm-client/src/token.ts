@@ -78,10 +78,23 @@ export function apiKeyMinter(opts: {
   };
 }
 
-/** Caches one token per process; re-mints before expiry or after invalidate(). Concurrent callers share one mint. */
+/** After a failed mint, wait this long before minting again; doubles per consecutive failure up to the max. */
+export const MINT_FAILURE_COOLDOWN_MS = 5_000;
+export const MINT_FAILURE_COOLDOWN_MAX_MS = 5 * 60_000;
+/** At most one 401-triggered re-mint per this window, so repeated 401s cannot burn the mint limit (30/min per IP). */
+export const REMINT_ON_401_EVERY_MS = 60_000;
+
+/**
+ * Caches one token per process; re-mints before expiry or after invalidate(). Concurrent callers share one mint.
+ * A failed mint is not retried during a growing cooldown (the last error is rethrown instead).
+ */
 export class TokenManager {
   private current: MintedToken | undefined;
+  private remintedAt = -Infinity;
   private inflight: Promise<MintedToken> | undefined;
+  private failures = 0;
+  private failedUntil = 0;
+  private lastError: unknown;
 
   constructor(
     private readonly mint: MintFn,
@@ -91,16 +104,34 @@ export class TokenManager {
   async get(): Promise<MintedToken> {
     if (this.current && this.now() < this.current.expiresAt) return this.current;
     if (!this.inflight) {
+      if (this.now() < this.failedUntil) throw this.lastError;
       this.inflight = this.mint()
-        .then((t) => (this.current = t))
+        .then((t) => {
+          this.failures = 0;
+          return (this.current = t);
+        })
+        .catch((e: unknown) => {
+          this.failures++;
+          this.lastError = e;
+          this.failedUntil = this.now() + Math.min(MINT_FAILURE_COOLDOWN_MS * 2 ** (this.failures - 1), MINT_FAILURE_COOLDOWN_MAX_MS);
+          throw e;
+        })
         .finally(() => (this.inflight = undefined));
     }
     return this.inflight;
   }
 
-  /** Drop the cached token if it is the one that just failed. */
-  invalidate(accessToken?: string): void {
-    if (!accessToken || this.current?.accessToken === accessToken) this.current = undefined;
+  /**
+   * Drop the cached token if it is the one that just failed, at most once per REMINT_ON_401_EVERY_MS.
+   * Returns true when the next call will use a different token.
+   */
+  invalidate(accessToken?: string): boolean {
+    if (accessToken && this.current && this.current.accessToken !== accessToken) return true;
+    if (!this.current) return true;
+    if (this.now() - this.remintedAt < REMINT_ON_401_EVERY_MS) return false;
+    this.remintedAt = this.now();
+    this.current = undefined;
+    return true;
   }
 
   async organizationId(): Promise<string> {
