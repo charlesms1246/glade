@@ -1,7 +1,7 @@
 import { dec } from "@glade/shared";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { computeHedgeReport, explainReport, type HedgeReport, type LegInputs } from "./compute";
+import { computeHedgeReport, explainReport, fundingShare, type HedgeReport, type LegInputs } from "./compute";
 
 const plan = (extra: Record<string, unknown> = {}) => ({
   kind: "bell",
@@ -110,5 +110,34 @@ describe("Bell hedge report", () => {
         expect(l.hedgePnl.plus(dec(open).minus(close).mul(q)).abs().lte("1e-20")).toBe(true);
       }),
     );
+  });
+
+  it("uses the actual fill prices for hedge P&L once the short is closed", () => {
+    const r = ok(
+      computeHedgeReport({
+        plan: { ...plan(), rows: [plan().rows[0]] },
+        // Gap-implied: −2% × 10 × 100 = −20. Actual fills: (101 − 104) × 10 = −30.
+        fills: [
+          { assetId: "p-nvda", kind: "open", executedQty: "10", avgPrice: "101", fee: "0" },
+          { assetId: "p-nvda", kind: "close", executedQty: "10", avgPrice: "104", fee: "0" },
+        ],
+        snapshots: [{ symbol: "NVDA", closePx: "100", basis: "0" }],
+        openPx: { NVDA: "102" },
+        fundingReceived: {},
+      }),
+    );
+    expect(r.legs[0]!.hedgePnl.toString()).toBe("-30");
+    expect(r.legs[0]!.saved.toString()).toBe("-30");
+  });
+});
+
+describe("fundingShare", () => {
+  it("counts only the Bell short's share of a position's funding", () => {
+    // Position of 30 at mark 100, rate 0.0001 → row 0.3; the Bell short is 10 → 0.1.
+    const rows = [{ amountUsd: "0.3", meta: { hour: 1, rate: "0.0001", mark: "100" } }];
+    expect(fundingShare(rows, "10").toString()).toBe("0.1");
+    // Never more than the row (margin-capped payment), and paid funding keeps its sign.
+    expect(fundingShare([{ amountUsd: "-0.05", meta: { rate: "-0.0001", mark: "100" } }], "10").toString()).toBe("-0.05");
+    expect(fundingShare([{ amountUsd: "0.2", meta: null }], "10").toString()).toBe("0.2");
   });
 });

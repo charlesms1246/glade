@@ -109,6 +109,12 @@ export function computeHedgeReport(i: LegInputs): HedgeReport | string {
     // Without a recorded estimate: the implied gap at the open fill (mark with the close basis removed).
     const estGap = planned !== undefined ? dec(planned) : impliedOpen(openVwap, snap.basis).div(snap.closePx).minus(1);
     const fees = sum(fills.map((f) => dec(f.fee)));
+    // Once the short is fully bought back, its P&L comes from the actual open and close fill prices.
+    const closes = fills.filter((f) => f.kind === "close");
+    const closeQty = sum(closes.map((f) => dec(f.executedQty)));
+    const hedgePnl = closeQty.gte(qty) && closeQty.gt(0)
+      ? openVwap.minus(sum(closes.map((f) => dec(f.executedQty).mul(f.avgPrice))).div(closeQty)).mul(qty)
+      : undefined;
     const r = bellReport({
       close: snap.closePx,
       open,
@@ -117,6 +123,7 @@ export function computeHedgeReport(i: LegInputs): HedgeReport | string {
       estGap,
       fees,
       funding: dec(i.fundingReceived[leg.assetId] ?? "0").neg(),
+      ...(hedgePnl !== undefined ? { hedgePnl } : {}),
     });
     legs.push({
       symbol: row.perpSymbol,
@@ -144,6 +151,27 @@ export function computeHedgeReport(i: LegInputs): HedgeReport | string {
     costUsd: sum(legs.map((l) => l.cost)),
     accuracyBp: totalValue.gt(0) ? sum(legs.map((l) => l.accuracyBp.mul(l.value))).div(totalValue) : sum(legs.map((l) => l.accuracyBp)).div(legs.length),
   };
+}
+
+/** One hourly paper funding row for a whole position: amount (positive = received) plus the rate and mark used. */
+export interface FundingRow {
+  amountUsd: string;
+  meta: unknown;
+}
+
+/**
+ * The part of a position's funding that belongs to a short of `qty`: qty × mark × rate per hour, never more than the
+ * row itself (other hedges on the same perp share the position). Rows without rate and mark count in full.
+ */
+export function fundingShare(rows: readonly FundingRow[], qty: string): Decimal {
+  const q = dec(qty);
+  return rows.reduce((a, r) => {
+    const amount = dec(r.amountUsd);
+    const m = (r.meta ?? {}) as { rate?: unknown; mark?: unknown };
+    if (typeof m.rate !== "string" || typeof m.mark !== "string") return a.plus(amount);
+    const own = q.mul(dec(m.mark)).mul(dec(m.rate));
+    return a.plus(own.abs().gte(amount.abs()) ? amount : own);
+  }, new Decimal(0));
 }
 
 const pct = (d: Decimal) => `${d.gte(0) ? "+" : "−"}${d.abs().mul(100).toFixed(1)}%`;

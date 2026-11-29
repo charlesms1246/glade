@@ -58,3 +58,11 @@ describe("bell", () => {
     );
   });
 });
+
+describe("bellReport with fill P&L", () => {
+  it("uses the realised hedge P&L when given", () => {
+    const r = bellReport({ close: "100", open: "97", hedgeQty: "0.5", value: "75", estGap: "-0.025", fees: "0.05", funding: "0.01", hedgePnl: "1.2" });
+    expect(r.saved.toString()).toBe("1.14");
+    expect(r.realisedGap.toString()).toBe("-0.03");
+  });
+});

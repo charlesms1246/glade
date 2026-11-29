@@ -1,7 +1,7 @@
 import type { ClosureKind } from "@glade/calendar";
 import { schema, type Db } from "@glade/db";
 import { and, asc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
-import type { Fill, Snapshot } from "./compute";
+import { fundingShare, type Fill, type Snapshot } from "./compute";
 import type { BellReportJobDeps, BellReportRow, PendingBellHedge } from "./job";
 
 const { bellReports, bellSessions, bellSnapshots, hedges, intents, orders, paperLedger } = schema;
@@ -77,15 +77,15 @@ export async function sessionSnapshots(db: Db, sessionId: string): Promise<Snaps
     .where(eq(bellSnapshots.sessionId, sessionId));
 }
 
-/** Sum of paper funding ledger rows (positive = received) for one position over [from, to]. */
-export async function paperFundingReceived(db: Db, userId: string, assetId: string, from: Date, to: Date): Promise<string> {
-  const [r] = await db
-    .select({ total: sql<string>`coalesce(sum(${paperLedger.amountUsd}), 0)::text` })
+/** Paper funding received (positive) over [from, to] by the part of the position that is a short of `qty`. */
+export async function paperFundingReceived(db: Db, userId: string, assetId: string, from: Date, to: Date, qty: string): Promise<string> {
+  const rows = await db
+    .select({ amountUsd: paperLedger.amountUsd, meta: paperLedger.meta })
     .from(paperLedger)
     .where(
       and(eq(paperLedger.userId, userId), eq(paperLedger.assetId, assetId), eq(paperLedger.kind, "funding"), gte(paperLedger.at, from), lte(paperLedger.at, to)),
     );
-  return r?.total ?? "0";
+  return fundingShare(rows, qty).toString();
 }
 
 export async function insertBellReport(db: Db, row: BellReportRow): Promise<boolean> {
@@ -98,7 +98,7 @@ export function bellReportDb(db: Db): Pick<BellReportJobDeps, "pending" | "snaps
   return {
     pending: () => pendingBellHedges(db),
     snapshots: (id) => sessionSnapshots(db, id),
-    fundingReceived: (u, a, f, t) => paperFundingReceived(db, u, a, f, t),
+    fundingReceived: (u, a, f, t, q) => paperFundingReceived(db, u, a, f, t, q),
     insertReport: (row) => insertBellReport(db, row),
   };
 }

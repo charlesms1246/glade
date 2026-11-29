@@ -56,6 +56,8 @@ export interface BellReportInput {
   fees: DecimalLike;
   /** Net funding paid; negative when funding was received. */
   funding: DecimalLike;
+  /** Realised P&L of the short from its actual fills. When given it replaces the gap-implied hedge P&L. */
+  hedgePnl?: DecimalLike;
 }
 
 export interface BellReport {
@@ -73,7 +75,8 @@ export function bellReport(i: BellReportInput): BellReport {
   const close = dec(i.close);
   const realisedGap = dec(i.open).div(close).minus(1);
   const cost = dec(i.fees).plus(dec(i.funding));
-  const saved = realisedGap.neg().mul(dec(i.hedgeQty)).mul(close).minus(cost);
+  const pnl = i.hedgePnl !== undefined ? dec(i.hedgePnl) : realisedGap.neg().mul(dec(i.hedgeQty)).mul(close);
+  const saved = pnl.minus(cost);
   return {
     realisedGap,
     estGapUsd: dec(i.estGap).mul(dec(i.value)),

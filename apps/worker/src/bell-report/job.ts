@@ -1,5 +1,5 @@
 import type { ClosureKind } from "@glade/calendar";
-import { dec, type Decimal } from "@glade/shared";
+import { dec, Decimal } from "@glade/shared";
 import { computeHedgeReport, explainReport, type Fill, type HedgeReport, type Snapshot } from "./compute";
 
 /** Minutes after the open at which the realised open price is read (matches the Bell unwind). */
@@ -37,7 +37,8 @@ export interface BellReportJobDeps {
   /** Spot price at `at` (last 1m close at or before it), or null if not available yet. */
   spotPriceAt: (symbol: string, at: Date) => Promise<string | null>;
   /** Net paper funding received by the user's position in `assetId` between from and to. */
-  fundingReceived: (userId: string, assetId: string, from: Date, to: Date) => Promise<string>;
+  /** Funding received over [from, to] by a short of `qty` on this perp (not other hedges on the same perp). */
+  fundingReceived: (userId: string, assetId: string, from: Date, to: Date, qty: string) => Promise<string>;
   /** Insert; returns false if a report for (user, session) already exists. */
   insertReport: (row: BellReportRow) => Promise<boolean>;
   logDecision: (userId: string, d: { action: string; explanation: string; inputs: unknown; outputs: unknown }) => Promise<void>;
@@ -99,7 +100,8 @@ export async function runBellReportJob(deps: BellReportJobDeps, now: Date): Prom
       }
       const fundingReceived: Record<string, string> = {};
       for (const assetId of new Set(h.fills.map((f) => f.assetId))) {
-        fundingReceived[assetId] = await deps.fundingReceived(h.userId, assetId, h.openedAt, h.closedAt);
+        const qty = h.fills.filter((f) => f.assetId === assetId && f.kind === "open").reduce((a, f) => a.plus(dec(f.executedQty)), new Decimal(0));
+        fundingReceived[assetId] = await deps.fundingReceived(h.userId, assetId, h.openedAt, h.closedAt, qty.toString());
       }
       const r = computeHedgeReport({ plan: h.plan, fills: h.fills, snapshots, openPx, fundingReceived });
       if (typeof r === "string") {
