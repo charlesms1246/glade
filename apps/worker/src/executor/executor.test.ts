@@ -141,6 +141,24 @@ describe("Executor", () => {
     expect(h.calls.length).toBe(before);
   });
 
+  it("fails at once on a definitive 4xx from execute, without polling", async () => {
+    for (const [status, code] of [[400, "invalid_request"], [401, "invalid_signature"], [422, "insufficient_balance"]] as const) {
+      const h = harness({ "POST /orders": created(), "POST /orders/o1/execute": () => json(status, { type: "x", code, request_id: "r" }), "GET /orders/o1": complete });
+      const r = await h.exec.execute(intent);
+      expect(r).toMatchObject({ outcome: "failed" });
+      expect(h.count("GET /orders/o1")).toBe(0);
+      expect(h.count("POST /orders")).toBe(1);
+      expect(h.mem.intents.get("i1")).toBe("failed");
+      expect([...h.mem.orders.values()][0]!.status).toBe("failed");
+    }
+  });
+
+  it("polls after a 503 on execute, since the order may be live", async () => {
+    const h = harness({ "POST /orders": created(), "POST /orders/o1/execute": () => json(503, { type: "unavailable", request_id: "r" }), "GET /orders/o1": complete });
+    expect((await h.exec.execute(intent)).outcome).toBe("complete");
+    expect(h.count("POST /orders")).toBe(1);
+  });
+
   it("marks the intent done when it crashed after recording the fill", async () => {
     const h = harness({});
     await h.mem.repo.insertOrder({ intentId: "i1", attempt: 1, tmOrderId: "o1", status: "complete" });
@@ -148,6 +166,28 @@ describe("Executor", () => {
     expect(await h.exec.execute(intent)).toMatchObject({ outcome: "complete", tmOrderId: "o1" });
     expect(h.mem.intents.get("i1")).toBe("done");
     expect(h.calls).toHaveLength(0);
+  });
+
+  it("on resume after a final failed order, closes the intent instead of trying again", async () => {
+    const h = harness({ "POST /orders": created() });
+    await h.mem.repo.insertOrder({ intentId: "i1", attempt: 1, tmOrderId: "o1", status: "failed", raw: { status: "failed", failure_reason: "margin" } });
+    expect(await h.exec.execute(intent)).toMatchObject({ outcome: "failed" });
+    expect(h.mem.intents.get("i1")).toBe("failed");
+    expect(h.count("POST /orders")).toBe(0);
+  });
+
+  it("on resume after quote_stale, recreates only within the total attempt budget", async () => {
+    const stale = { error: { type: "failed_precondition", code: "quote_stale" } };
+    const h = harness({ "POST /orders": created("o3"), "POST /orders/o3/execute": () => json(200, {}), "GET /orders/o3": complete });
+    await h.mem.repo.insertOrder({ intentId: "i1", attempt: 1, tmOrderId: "o1", status: "failed", raw: stale });
+    await h.mem.repo.insertOrder({ intentId: "i1", attempt: 2, tmOrderId: "o2", status: "failed", raw: stale });
+    expect(await h.exec.execute(intent)).toEqual({ outcome: "failed", reason: "quote stale after retry" });
+    expect(h.count("POST /orders")).toBe(0);
+
+    const h2 = harness({ "POST /orders": created("o3"), "POST /orders/o3/execute": () => json(200, {}), "GET /orders/o3": complete });
+    await h2.mem.repo.insertOrder({ intentId: "i1", attempt: 1, tmOrderId: "o1", status: "failed", raw: stale });
+    expect((await h2.exec.execute(intent)).outcome).toBe("complete");
+    expect(h2.count("POST /orders")).toBe(1);
   });
 
   it("hands an unresolved order to the reconciler after the poll timeout", async () => {
@@ -165,11 +205,37 @@ describe("Executor", () => {
       "GET /orders/o1": () => json(200, { status: "initialized" }),
       "GET /orders/o2": () => json(200, { status: "initialized" }),
       "POST /orders/o1/cancel": () => json(200, { order_id: "o1", status: "canceled" }),
+      "POST /orders/o2/cancel": () => json(200, { order_id: "o2", status: "canceled" }),
     });
     expect(await h.exec.execute(intent)).toEqual({ outcome: "failed", reason: "order was never executed" });
     expect([...h.mem.orders.values()].map((o) => o.status)).toEqual(["failed", "failed"]);
     expect(h.mem.intents.get("i1")).toBe("failed");
     expect(h.count("POST /orders/o1/cancel")).toBe(1);
+  });
+
+  it("does not create a new order when cancelling a never-executed one fails and it is still live", async () => {
+    const h = harness({
+      "POST /orders": created(),
+      "POST /orders/o1/execute": () => json(200, {}),
+      "GET /orders/o1": () => json(200, { status: "initialized" }),
+      "POST /orders/o1/cancel": () => json(500, { type: "internal", request_id: "r" }),
+    });
+    expect(await h.exec.execute(intent)).toEqual({ outcome: "unknown", tmOrderId: "o1" });
+    expect(h.count("POST /orders")).toBe(1);
+    expect([...h.mem.orders.values()][0]!.status).toBe("unknown");
+  });
+
+  it("records the fill when a failed cancel finds the order complete", async () => {
+    let filled = false;
+    const h = harness({
+      "POST /orders": created(),
+      "POST /orders/o1/execute": () => json(200, {}),
+      "GET /orders/o1": () => (filled ? complete() : json(200, { status: "initialized" })),
+      "POST /orders/o1/cancel": () => ((filled = true), json(409, { type: "conflict", code: "not_cancelable", request_id: "r" })),
+    });
+    expect((await h.exec.execute(intent)).outcome).toBe("complete");
+    expect(h.count("POST /orders")).toBe(1);
+    expect(h.mem.intents.get("i1")).toBe("done");
   });
 
   it("refuses to sign when the policy check fails", async () => {

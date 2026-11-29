@@ -11,7 +11,14 @@ const MAX_ATTEMPTS = 2; // first try + one recreate after quote_stale or a never
  */
 export const NEVER_EXECUTED_AFTER_MS = 125_000;
 
-type PollResult = ExecResult | { outcome: "never_executed"; row: OrderRow };
+/**
+ * A 4xx on execute is a definitive refusal, except 408 (timeout), 409 (conflict: may already be submitted) and
+ * 429 (rate limited), whose outcome is unknown.
+ */
+const isDefinitiveRejection = (e: unknown): e is TmApiError =>
+  e instanceof TmApiError && e.status >= 400 && e.status < 500 && ![408, 409, 429].includes(e.status);
+
+type PollResult =ExecResult | { outcome: "never_executed"; row: OrderRow };
 
 /**
  * create → stamp → execute → poll, for one intent. Safe to re-run: an attempt that already
@@ -31,13 +38,49 @@ export function createExecutor(venue: ExecVenue, deps: ExecutorDeps) {
     return policy.ok ? [] : policy.reasons;
   }
 
-  /** Retire an order that was never executed: best-effort cancel, then mark the attempt failed. */
+  /** Records a final venue status on the attempt and the intent. */
+  async function finish(intent: ExecIntent, row: OrderRow, o: OrderDetail & { status: "complete" | "canceled" | "failed" }): Promise<ExecResult> {
+    const patch: Partial<OrderRow> = {
+      status: o.status,
+      executedQty: o.executed_qty ?? null,
+      avgPrice: o.executed_vwap ?? null,
+      fee: o.fee ?? null,
+      explorerUrl: o.explorer_url ?? null,
+      raw: o,
+    };
+    await deps.repo.updateOrder(intent.id, row.attempt, patch);
+    const done = { ...row, ...patch };
+    if (o.status === "complete") {
+      await deps.repo.setIntentStatus(intent.id, "done");
+      return { outcome: "complete", tmOrderId: row.tmOrderId!, row: done };
+    }
+    await deps.repo.setIntentStatus(intent.id, "failed");
+    return { outcome: "failed", reason: o.failure_reason ?? o.status, row: done };
+  }
+
+  /**
+   * Retire an order that was never executed: cancel, then mark the attempt failed. If the cancel fails, the order is
+   * read again and a new one is only allowed once this one is confirmed canceled or failed.
+   */
   async function abandon(intent: ExecIntent, row: OrderRow): Promise<PollResult> {
     const user = venue.forUser(intent.venueUserId);
+    const tmOrderId = row.tmOrderId!;
     try {
-      await user.cancelOrder?.(row.tmOrderId!);
+      await user.cancelOrder?.(tmOrderId);
     } catch (e) {
-      log("cancel_error", { intentId: intent.id, tmOrderId: row.tmOrderId, error: String(e) });
+      log("cancel_error", { intentId: intent.id, tmOrderId, error: String(e) });
+      let o: OrderDetail = {};
+      try {
+        o = await user.getOrder(tmOrderId);
+      } catch (e2) {
+        log("poll_error", { intentId: intent.id, tmOrderId, error: String(e2) });
+      }
+      if (o.status === "complete") return finish(intent, row, { ...o, status: "complete" });
+      if (o.status !== "canceled" && o.status !== "failed") {
+        // Not confirmed dead: leave it to the reconciler rather than risk a second live order.
+        await deps.repo.updateOrder(intent.id, row.attempt, { status: "unknown" });
+        return { outcome: "unknown", tmOrderId };
+      }
     }
     await deps.repo.updateOrder(intent.id, row.attempt, { status: "failed", raw: { reason: "never executed" } });
     log("never_executed", { intentId: intent.id, attempt: row.attempt, tmOrderId: row.tmOrderId });
@@ -58,24 +101,7 @@ export function createExecutor(venue: ExecVenue, deps: ExecutorDeps) {
         log("poll_error", { intentId: intent.id, tmOrderId, error: String(e) });
         o = {};
       }
-      if (o.status === "complete" || o.status === "canceled" || o.status === "failed") {
-        const patch: Partial<OrderRow> = {
-          status: o.status,
-          executedQty: o.executed_qty ?? null,
-          avgPrice: o.executed_vwap ?? null,
-          fee: o.fee ?? null,
-          explorerUrl: o.explorer_url ?? null,
-          raw: o,
-        };
-        await deps.repo.updateOrder(intent.id, row.attempt, patch);
-        const done = { ...row, ...patch };
-        if (o.status === "complete") {
-          await deps.repo.setIntentStatus(intent.id, "done");
-          return { outcome: "complete", tmOrderId, row: done };
-        }
-        await deps.repo.setIntentStatus(intent.id, "failed");
-        return { outcome: "failed", reason: o.failure_reason ?? o.status, row: done };
-      }
+      if (o.status === "complete" || o.status === "canceled" || o.status === "failed") return finish(intent, row, { ...o, status: o.status });
       if (o.status === "initialized") {
         initializedSince ??= now();
         if (now() - initializedSince >= NEVER_EXECUTED_AFTER_MS) return abandon(intent, row);
@@ -97,7 +123,8 @@ export function createExecutor(venue: ExecVenue, deps: ExecutorDeps) {
   async function execute(intent: ExecIntent): Promise<ExecResult> {
     const existing = (await deps.repo.listOrders(intent.id)).sort((a, b) => a.attempt - b.attempt);
     const last = existing.at(-1);
-    let budget = MAX_ATTEMPTS;
+    // Attempts are counted across runs, so a resumed intent never gets more than MAX_ATTEMPTS orders in total.
+    const budget = MAX_ATTEMPTS - existing.length;
 
     // Resume: anything that may have reached True Markets is polled, not repeated.
     if (last?.tmOrderId && !FINAL.has(last.status)) {
@@ -107,20 +134,30 @@ export function createExecutor(venue: ExecVenue, deps: ExecutorDeps) {
       } else {
         const r = await poll(intent, last);
         if (r.outcome !== "never_executed") return r;
-        // Recreate at most once in total after a never-executed order.
-        if (last.attempt >= MAX_ATTEMPTS) return neverExecuted(intent);
-        budget = 1;
+        if (budget <= 0) return neverExecuted(intent);
       }
-    }
-    if (last?.status === "complete") {
+    } else if (last?.status === "complete") {
       // Crashed after recording the fill but before closing the intent.
       await deps.repo.setIntentStatus(intent.id, "done");
       return { outcome: "complete", tmOrderId: last.tmOrderId!, row: last };
+    } else if (last && FINAL.has(last.status)) {
+      // Crashed after a final attempt was recorded. Only a stale quote or a never-executed order is retried.
+      const raw = last.raw as { reason?: string; error?: { code?: string } } | undefined;
+      const neverRan = raw?.reason === "never executed";
+      const stale = last.status === "failed" && raw?.error?.code === "quote_stale";
+      if (!neverRan && !stale) {
+        await deps.repo.setIntentStatus(intent.id, "failed");
+        return { outcome: "failed", reason: `order ${last.status}`, row: last };
+      }
+      if (budget <= 0) {
+        if (neverRan) return neverExecuted(intent);
+        await deps.repo.setIntentStatus(intent.id, "failed");
+        return { outcome: "failed", reason: "quote stale after retry" };
+      }
     }
-    if (last?.status === "failed" && (last.raw as { reason?: string } | undefined)?.reason === "never executed") {
-      // Crashed after retiring a never-executed order: the one recreate is still owed, nothing more.
-      if (last.attempt >= MAX_ATTEMPTS) return neverExecuted(intent);
-      budget = 1;
+    if (budget <= 0) {
+      await deps.repo.setIntentStatus(intent.id, "failed");
+      return { outcome: "failed", reason: `no attempts left after ${existing.length} orders` };
     }
 
     let attempt = (last?.attempt ?? 0) + 1;
@@ -193,6 +230,13 @@ export function createExecutor(venue: ExecVenue, deps: ExecutorDeps) {
           await deps.repo.updateOrder(intent.id, attempt, { status: "failed", raw: { error: e.body } });
           log("quote_stale", { intentId: intent.id, attempt, requestId: e.requestId });
           continue; // recreate once
+        }
+        if (isDefinitiveRejection(e)) {
+          // The venue refused the execute call, so the order never ran; polling it would only wait out the quote.
+          await deps.repo.updateOrder(intent.id, attempt, { status: "failed", raw: { error: e.body } });
+          await deps.repo.setIntentStatus(intent.id, "failed");
+          log("execute_rejected", { intentId: intent.id, attempt, status: e.status, code: e.code, requestId: e.requestId });
+          return { outcome: "failed", reason: `execute refused: ${e.status} ${e.code ?? e.type}` };
         }
         // Unknown outcome: the order may or may not be live. Poll rather than retry.
         await deps.repo.updateOrder(intent.id, attempt, { status: "submitted" });
