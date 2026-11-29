@@ -27,6 +27,8 @@ export interface DueHedge {
   doneCloses: LegRef[];
   /** Failed or rejected close attempts so far, per leg. */
   failedByLeg?: (LegRef & { n: number })[];
+  /** Open legs still pending or executing. While any is, the hedge is neither closed nor marked closed. */
+  pendingOpens?: number;
 }
 
 const sameLeg = (a: LegRef, b: { assetId: string; qty: string }) => a.assetId === b.assetId && dec(a.qty).eq(dec(b.qty));
@@ -68,6 +70,8 @@ export function unwindPlan(h: DueHedge, maxAttempts = Infinity): UnwindPlan {
   if (plan.kind !== "bell") return { ...none, invalid: "the stored plan is not a Shield-until-the-bell plan" };
   const legs = z.array(legSchema).safeParse(plan.legs);
   if (!legs.success) return { ...none, invalid: "the stored plan could not be read" };
+  // An open leg may still fill; wait for it so its short is closed too.
+  if ((h.pendingOpens ?? 0) > 0) return none;
   const closeLegs = legs.data.filter((l) => l.side === "buy" && l.reduceOnly);
   const orphan = h.doneOpens.find((o) => !closeLegs.some((l) => sameLeg(o, l)));
   if (orphan) return { ...none, invalid: `no approved close leg matches the open ${orphan.assetId} position` };

@@ -109,6 +109,7 @@ const bell = createBellService({
   repo: bellRepo(db),
   cache,
   sigma,
+  log: (event, fields) => log.warn(fields, event),
   priceBefore: async (group, cls, at) => {
     const symbol = cls === "spot" ? (spotRef.get(group) ?? group) : group;
     const r = await tm.priceHistory({ symbol, window: "15m", resolution: "1m", asOf: at.toISOString(), ...(cls === "perp" ? { assetClass: cls } : {}) });

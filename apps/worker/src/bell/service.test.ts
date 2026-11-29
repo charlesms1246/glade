@@ -67,3 +67,24 @@ describe("Bell service", () => {
     expect(r.estimates[0]!.gap).toBe("0.000000");
   });
 });
+
+describe("Bell service price lookup failures", () => {
+  it("snapshots the other symbols when one lookup throws, and backs off the failing one", async () => {
+    const repo = memoryBellRepo();
+    const asked: string[] = [];
+    const priceBefore: PriceBefore = async (sym, cls) => {
+      asked.push(`${sym}:${cls}`);
+      if (sym === "AMD") throw new Error("404 not_found");
+      return cls === "spot" ? "100" : "101";
+    };
+    const bell = createBellService({ repo, cache: new PriceCache(), priceBefore, sigma, retryMs: 300_000 });
+    const r = await bell.tick(["AMD", "NVDA"], new Date("2026-11-25T21:02:00Z"));
+    expect(r.snapshotsTaken).toEqual(["NVDA"]);
+    const amdCalls = () => asked.filter((a) => a.startsWith("AMD")).length;
+    expect(amdCalls()).toBe(2);
+    await bell.tick(["AMD", "NVDA"], new Date("2026-11-25T21:03:00Z"));
+    expect(amdCalls()).toBe(2);
+    await bell.tick(["AMD", "NVDA"], new Date("2026-11-25T21:08:00Z"));
+    expect(amdCalls()).toBe(4);
+  });
+});

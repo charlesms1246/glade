@@ -58,6 +58,11 @@ describe("unwindPlan", () => {
     expect(unwindPlan(h({ doneCloses: [{ assetId: "p", qty: "0.06" }] })).done).toBe(true);
     expect(unwindPlan(h({ doneOpens: [] })).done).toBe(true);
   });
+  it("waits while an open leg is still pending or executing", () => {
+    // No filled open yet, but one still executing: neither done (closed) nor any close queued.
+    expect(unwindPlan(h({ doneOpens: [], pendingOpens: 1 }))).toMatchObject({ done: false, drafts: [] });
+    expect(unwindPlan(h({ pendingOpens: 1 }))).toMatchObject({ done: false, drafts: [] });
+  });
   it("is never done for an unusable plan, and says why", () => {
     expect(unwindPlan(h({ openInputs: { ...inputs, plan: { ...plan, kind: "shield" } } }))).toMatchObject({ done: false, drafts: [], invalid: expect.any(String) });
     expect(unwindPlan(h({ openInputs: {} })).done).toBe(false);

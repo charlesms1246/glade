@@ -49,11 +49,17 @@ export interface BellServiceOptions {
   /** Wait this long after the close before snapshotting, so the last pre-close minute is final. */
   settleMs?: number;
   maxMarkAgeMs?: number;
+  /** After a failed or empty price lookup, wait this long before trying that symbol again in the same session. */
+  retryMs?: number;
+  log?: (event: string, fields: Record<string, unknown>) => void;
 }
 
 export function createBellService(o: BellServiceOptions) {
   const settle = o.settleMs ?? 60_000;
   const maxAge = o.maxMarkAgeMs ?? 60_000;
+  const retryMs = o.retryMs ?? 5 * 60_000;
+  // Per session and symbol: when a snapshot may be attempted again.
+  const retryAt = new Map<string, number>();
 
   async function tick(symbols: readonly string[], now: Date): Promise<BellTick> {
     const closure = currentClosure(now);
@@ -65,11 +71,24 @@ export function createBellService(o: BellServiceOptions) {
     if (now.getTime() - closure.closeAt.getTime() >= settle) {
       for (const symbol of symbols) {
         if (have.has(symbol)) continue;
-        const [close, mark] = await Promise.all([
-          o.priceBefore(symbol, "spot", closure.closeAt),
-          o.priceBefore(symbol, "perp", closure.closeAt),
-        ]);
-        if (!close || !mark) continue;
+        const key = `${sessionId}:${symbol}`;
+        if ((retryAt.get(key) ?? 0) > now.getTime()) continue;
+        // One symbol's missing history must not stop the others.
+        let close: string | null, mark: string | null;
+        try {
+          [close, mark] = await Promise.all([
+            o.priceBefore(symbol, "spot", closure.closeAt),
+            o.priceBefore(symbol, "perp", closure.closeAt),
+          ]);
+        } catch (e) {
+          o.log?.("bell_snapshot_failed", { symbol, error: String(e).slice(0, 300) });
+          close = mark = null;
+        }
+        if (!close || !mark) {
+          retryAt.set(key, now.getTime() + retryMs);
+          continue;
+        }
+        retryAt.delete(key);
         const snap = closeSnapshot(close, mark);
         const row = { symbol, closePx: snap.close.toString(), markPx: snap.mark.toString(), basis: snap.basis.toString() };
         await o.repo.saveSnapshot(sessionId, row);
