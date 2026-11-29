@@ -344,8 +344,6 @@ Glade is licensed under the **GNU General Public License v3.0** ([`LICENSE`](./L
 <div align="center">
 
 <h3>Built By
-
 [Charles](https://github.com/charlesms1246) x [Immanuel](https://github.com/xavio2495)
-
 </h3>
 </div>
