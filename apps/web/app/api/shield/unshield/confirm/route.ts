@@ -2,7 +2,7 @@ import { schema } from "@glade/db";
 import { fail, json, withUser } from "@/lib/server/api";
 import { readJson } from "@/lib/server/body";
 import { commitPlan, intentInputs, type ApprovalBody } from "@/lib/server/plans";
-import type { UnshieldPlan } from "@/lib/server/shield";
+import { lockUnshieldHedges, type UnshieldPlan } from "@/lib/server/shield";
 
 export async function POST(req: Request) {
   return withUser(async (uid) => {
@@ -12,6 +12,7 @@ export async function POST(req: Request) {
       (plan) => (plan.kind !== "unshield" || plan.legs.length === 0 || !plan.legs.every((l) => l.side === "buy" && l.reduceOnly && l.hedgeId) ? "Not an unshield plan." : null),
       async (tx, a) => {
         const { plan } = a;
+        await lockUnshieldHedges(tx, uid, plan.legs.map((l) => l.hedgeId));
         await tx.insert(schema.intents).values(
           plan.legs.map((l) => ({
             userId: uid,

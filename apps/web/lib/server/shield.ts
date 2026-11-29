@@ -8,7 +8,7 @@ import { getBellView } from "./bell";
 import { db } from "./db";
 import { fundingRates, knownStockBases, livePrice, perpListings } from "./market";
 import { bellUnwindAt, legsOverCap, maxOrderUsd } from "./plan-rules";
-import { planHeader, type PlanBase, type PlanLeg } from "./plans";
+import { PlanRejected, planHeader, type PlanBase, type PlanLeg, type Tx } from "./plans";
 import { allocateCloses, type CloseLeg, type OpenHedge } from "./unshield-alloc";
 import { allocateExisting, hedgedShare, remainingValue } from "./shield-sizing";
 import { PERP_FEE_BP, venueFor } from "./venue";
@@ -265,4 +265,27 @@ export async function buildUnshieldPlan(userId: string): Promise<UnshieldPlan | 
   const legFees = legs.map((l) => dec(l.notionalUsd).mul(PERP_FEE_BP).div(10_000));
   const fees = legFees.reduce((a, f) => a.plus(f), dec(0));
   return { ...planHeader("unshield", userId, legs), kind: "unshield", legs, legFeesUsd: legFees.map((f) => f.toFixed(4)), feesUsd: fees.toFixed(4), maxOrderUsd: dec(cap).toFixed(2) };
+}
+
+/**
+ * Inside the confirm transaction: locks the hedges an unshield plan closes and refuses the plan if any of them is
+ * no longer open or already has a close (or other order) pending or executing. Two different unshield plans for
+ * the same hedges therefore cannot both queue closes.
+ */
+export async function lockUnshieldHedges(tx: Tx, userId: string, hedgeIds: readonly string[]): Promise<void> {
+  const h = schema.hedges;
+  const ids = [...new Set(hedgeIds)];
+  const rows = await tx
+    .select({ id: h.id, status: h.status })
+    .from(h)
+    .where(and(eq(h.userId, userId), inArray(h.id, ids)))
+    .for("update");
+  if (rows.length !== ids.length || rows.some((r) => r.status !== "planned" && r.status !== "active"))
+    throw new PlanRejected("These hedges are no longer open. Review a fresh plan.");
+  const [busy] = await tx
+    .select({ id: schema.intents.id })
+    .from(schema.intents)
+    .where(and(inArray(schema.intents.hedgeId, ids), inArray(schema.intents.status, ["pending", "executing"])))
+    .limit(1);
+  if (busy) throw new PlanRejected("An order on these hedges is already in progress. Wait for it to finish.");
 }

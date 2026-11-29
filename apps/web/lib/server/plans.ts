@@ -53,12 +53,15 @@ export interface ApprovalBody<P> {
   assertion: AuthenticationResponseJSON;
 }
 
-type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 export interface Approved<P> {
   plan: P;
   hash: string;
   assertion: AuthenticationResponseJSON;
 }
+
+/** Thrown by a `write` callback to refuse the plan; the transaction rolls back and the message goes to the user. */
+export class PlanRejected extends Error {}
 
 /**
  * Accept a plan this server issued to this user, still fresh, that passes `validate` and was approved with the
@@ -80,12 +83,17 @@ export async function commitPlan<P extends PlanBase, R>(
   if (!(await verifyPlanAssertion(userId, body.assertion, hash))) return { ok: false, error: "The passkey approval did not verify." };
 
   const a = { plan: body.plan, hash, assertion: body.assertion };
-  return db().transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${hash}))`);
-    const [used] = await tx.select({ id: schema.intents.id }).from(schema.intents).where(eq(schema.intents.planHash, hash)).limit(1);
-    if (used) return { ok: false as const, error: "This plan was already approved." };
-    return { ok: true as const, result: await write(tx, a) };
-  });
+  try {
+    return await db().transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${hash}))`);
+      const [used] = await tx.select({ id: schema.intents.id }).from(schema.intents).where(eq(schema.intents.planHash, hash)).limit(1);
+      if (used) return { ok: false as const, error: "This plan was already approved." };
+      return { ok: true as const, result: await write(tx, a) };
+    });
+  } catch (e) {
+    if (e instanceof PlanRejected) return { ok: false, error: e.message };
+    throw e;
+  }
 }
 
 /** The `intents.inputs` the worker re-verifies before acting. */
