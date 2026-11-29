@@ -31,6 +31,18 @@ describe("mandateCheck (automation)", () => {
   it("allows a reduce-only buy", () => {
     expect(mandateCheck({ ...short, kind: "decrease", side: "buy", reduceOnly: true, leverage: null }, ctx).ok).toBe(true);
   });
+  it("exempts a reduce-only buy from MAX_ORDER_USD, but not a short, a long or a spot buy", () => {
+    const big = { notionalUsd: "50000" };
+    expect(mandateCheck({ ...short, ...big, kind: "decrease", side: "buy", reduceOnly: true, leverage: null }, ctx)).toEqual({ ok: true });
+    const shortR = mandateCheck({ ...short, ...big }, { ...ctx, riskyValue: "1000000" });
+    expect(shortR.ok === false && shortR.reasons).toContain("notional above MAX_ORDER_USD");
+    const spot = mandateCheck({ ...short, ...big, kind: "spot_buy", side: "buy", instrument: "spot", reduceOnly: true, source: "user", planHash: "h" }, { ...ctx, assertion: { planHash: "h", approvedAssetIds: ["p-sp500"] } });
+    expect(spot.ok === false && spot.reasons).toContain("notional above MAX_ORDER_USD");
+  });
+  it("still refuses a large reduce-only buy in production", () => {
+    const r = mandateCheck({ ...short, notionalUsd: "50000", kind: "decrease", side: "buy", reduceOnly: true, leverage: null }, { ...ctx, env: "prod" });
+    expect(r.ok === false && r.reasons).toContain("production orders are never placed (no real money)");
+  });
   it("never opens a long perp", () => {
     expect(mandateCheck({ ...short, side: "buy" }, ctx).ok).toBe(false);
   });

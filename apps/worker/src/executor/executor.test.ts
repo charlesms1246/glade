@@ -283,5 +283,16 @@ describe("Executor", () => {
       expect(await h.exec.execute(intent)).toMatchObject({ outcome: "rejected" });
       expect(h.calls).toHaveLength(0);
     });
+    it("lets a reduce-only buy above MAX_ORDER_USD through the guard, but never in production", async () => {
+      const close = { ...intent, side: "buy" as const, reduceOnly: true, leverage: null, notionalUsd: "5000" };
+      const h = harness({ "POST /orders": created(), "POST /orders/o1/execute": () => json(200, {}), "GET /orders/o1": complete }, { maxOrderUsd: "10" });
+      expect((await h.exec.execute(close)).outcome).toBe("complete");
+      expect((h.calls.find((c) => c.key === "POST /orders")!.body as Record<string, unknown>).reduce_only).toBe(true);
+      const p = harness({ "POST /orders": created() }, { maxOrderUsd: "10", tmEnv: "prod" });
+      expect(await p.exec.execute(close)).toEqual({ outcome: "rejected", reasons: ["production orders are never placed (no real money)"] });
+      expect(p.calls).toHaveLength(0);
+      const sell = harness({ "POST /orders": created() }, { maxOrderUsd: "10" });
+      expect(await sell.exec.execute({ ...close, side: "sell" })).toMatchObject({ outcome: "rejected" });
+    });
   });
 });

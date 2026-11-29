@@ -106,7 +106,8 @@ export function mandateCheck(intent: CheckIntent, ctx: CheckContext): CheckResul
 
   // Glade never trades with real money: production orders are always refused.
   if (ctx.env === "prod") reasons.push("production orders are never placed (no real money)");
-  if (notional.gt(dec(ctx.maxOrderUsd))) reasons.push("notional above MAX_ORDER_USD");
+  // A reduce-only perp buy can only shrink a short (bounded by the position), so the USD cap never strands a hedge.
+  if (!reduces && notional.gt(dec(ctx.maxOrderUsd))) reasons.push("notional above MAX_ORDER_USD");
 
   return reasons.length ? { ok: false, reasons } : { ok: true };
 }
