@@ -58,3 +58,64 @@ export async function buildBuyPlan(userId: string, symbol: string, usd: string):
     },
   };
 }
+
+export interface SellPlan extends PlanBase {
+  kind: "spot_sell";
+  symbol: string;
+  qty: string;
+  heldQty: string;
+  price: string;
+  proceedsUsd: string;
+  feeUsd: string;
+  feeBp: string;
+  netUsd: string;
+  cashAfterUsd: string;
+}
+
+/** Sell `qty` shares of a stock token the user holds, at the live price. */
+export async function buildSellPlan(userId: string, symbol: string, qty: string): Promise<{ plan: SellPlan } | { error: string }> {
+  const portfolio = await venueFor(userId).portfolio();
+  const bal = portfolio.balances.find((b) => b.symbol === symbol && b.asset_id && !b.stable);
+  if (!bal?.asset_id) return { error: `You don't hold ${symbol}.` };
+  const held = dec(bal.total ?? "0");
+  let q = dec(qty);
+  if (q.lte(0)) return { error: "Enter a quantity above zero." };
+  if (q.gt(held)) return { error: `You hold ${held.toFixed()} ${symbol}.` };
+  // Selling all but dust sells everything, so no unsellable remainder is left behind.
+  if (held.minus(q).lt("0.00000001")) q = held;
+  const live = await livePrice(symbol, "spot");
+  const price = dec(live ?? bal.price ?? "0");
+  if (price.lte(0)) return { error: `No live price for ${symbol} right now.` };
+  const proceeds = q.mul(price);
+  const cap = maxOrderUsd();
+  if (proceeds.gt(cap)) return { error: `The per-order limit is ${dec(cap).toFixed(2)} USD.` };
+  const fee = proceeds.mul(SPOT_FEE_BP).div(10_000);
+  const net = proceeds.minus(fee);
+  const legs = [
+    {
+      assetId: bal.asset_id,
+      symbol,
+      side: "sell" as const,
+      qty: q.toFixed(),
+      qtyUnit: "base" as const,
+      reduceOnly: false,
+      notionalUsd: proceeds.toFixed(2),
+      beta: "1",
+    },
+  ];
+  return {
+    plan: {
+      ...planHeader("spot_sell", userId, legs),
+      kind: "spot_sell",
+      symbol,
+      qty: q.toFixed(),
+      heldQty: held.toFixed(),
+      price: price.toFixed(),
+      proceedsUsd: proceeds.toFixed(2),
+      feeUsd: fee.toFixed(4),
+      feeBp: SPOT_FEE_BP,
+      netUsd: net.toFixed(2),
+      cashAfterUsd: dec(portfolio.cash_usd ?? "0").plus(net).toFixed(2),
+    },
+  };
+}
