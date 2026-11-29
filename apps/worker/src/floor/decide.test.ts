@@ -167,3 +167,14 @@ describe("decideFloor per-order limit", () => {
     expect(drafts.every((x) => x.side === "buy" && x.reduceOnly && dec(x.notionalUsd).lte(300))).toBe(true);
   });
 });
+
+describe("decideFloor stale prices", () => {
+  it("does not trade on a mark older than the guard allows", () => {
+    const old = { ...inputs("900", "900"), pricesAt: new Date(now.getTime() - 5 * 60_000).toISOString() };
+    const d = decideFloor(mandate, state, old, params, now);
+    expect(d.drafts).toEqual([]);
+    expect(d.explanation).toMatch(/too old/);
+    const fresh = { ...inputs("900", "900"), pricesAt: new Date(now.getTime() - 10_000).toISOString() };
+    expect(decideFloor(mandate, state, fresh, params, now).drafts).toHaveLength(1);
+  });
+});

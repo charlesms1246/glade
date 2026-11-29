@@ -60,7 +60,11 @@ export async function runOnboardingJob(deps: OnboardingJobDeps, limit = 5): Prom
       linked.push(id);
     } catch (e) {
       if (deps.isGatewayRefusal(e)) deps.onGatewayRefused(e);
-      else deps.log?.("gateway_link_failed", { userId: id, error: String(e).slice(0, 300) });
+      else {
+        // 503 means the wallets are not ready yet: the same request is repeated next tick. Anything else backs off.
+        if ((e as { status?: number } | null)?.status !== 503) deps.failedAt?.set(id, now);
+        deps.log?.("gateway_link_failed", { userId: id, error: String(e).slice(0, 300) });
+      }
     }
   }
   return { ready, linked, failed };

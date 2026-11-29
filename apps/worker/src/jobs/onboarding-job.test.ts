@@ -42,6 +42,20 @@ describe("onboarding job (paper first)", () => {
     expect(calls).not.toContain("gateway:b");
   });
 
+  it("backs off a user whose Gateway link fails for an unrecognised reason, but not on 503", async () => {
+    const failedAt = new Map<string, number>();
+    const { d } = deps({
+      now: () => 1000,
+      failedAt,
+      createGateway: async (id) => {
+        throw Object.assign(new Error(id === "a" ? "500 internal" : "503 wallets not ready"), { status: id === "a" ? 500 : 503 });
+      },
+    });
+    await runOnboardingJob(d);
+    expect(failedAt.get("a")).toBe(1000);
+    expect(failedAt.has("b")).toBe(false);
+  });
+
   it("respects the daily paper budget", async () => {
     const { d, calls } = deps({ paperBudget: () => 0, gatewayAllowed: () => false });
     expect((await runOnboardingJob(d)).ready).toEqual([]);

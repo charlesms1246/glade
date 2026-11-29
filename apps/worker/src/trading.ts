@@ -54,16 +54,19 @@ export function startTrading(d: TradingDeps): () => void {
   const masterKey = parseMasterKey(env.SIGNER_MASTER_KEY);
 
   // Live price for the paper venue: WebSocket cache first, REST otherwise. Newly seen symbols get subscribed.
-  const prices = async (symbol: string, cls: "spot" | "perp"): Promise<Decimal> => {
+  // `at` is the quote time; a REST price has no timestamp, so it counts as fetched now.
+  const quote = async (symbol: string, cls: "spot" | "perp"): Promise<{ px: Decimal; at: Date }> => {
     const q = cache.fresh(symbol, cls, new Date(), PRICE_MAX_AGE_MS);
-    if (q) return q.px;
+    if (q) return q;
     stream.watch([{ symbol, cls }]);
     const r = await tm.prices(symbol, cls);
     const px = r.candles?.find((c) => c.interval === "1h")?.closePrice ?? r.candles?.[0]?.closePrice;
     if (!px) throw new Error(`no ${cls} price for ${symbol}`);
-    cache.set(symbol, cls, px, new Date(), "rest");
-    return dec(px);
+    const at = new Date();
+    cache.set(symbol, cls, px, at, "rest");
+    return { px: dec(px), at };
   };
+  const prices = async (symbol: string, cls: "spot" | "perp"): Promise<Decimal> => (await quote(symbol, cls)).px;
 
   const registry = drizzleRegistry(db, env.TM_ENV);
   const venue = createPaperVenue({ repo: drizzlePaperRepo(db), prices, registry });
@@ -196,9 +199,12 @@ export function startTrading(d: TradingDeps): () => void {
     const bases = new Set(perps.map((x) => x.symbol.toUpperCase()));
     const wanted = new Set([...holdings.map((h) => normalizeSymbol(h.symbol, bases)), "SP500", "XYZ100"]);
     const marks: Record<string, string> = {};
+    let pricesAt: Date | undefined;
     for (const pr of perps.filter((x) => wanted.has(x.symbol.toUpperCase()))) {
       try {
-        marks[pr.asset_id] = (await prices(pr.symbol, "perp")).toString();
+        const q = await quote(pr.symbol, "perp");
+        marks[pr.asset_id] = q.px.toString();
+        if (!pricesAt || q.at < pricesAt) pricesAt = q.at;
       } catch {
         // A perp without a price is skipped by the decision.
       }
@@ -211,6 +217,7 @@ export function startTrading(d: TradingDeps): () => void {
       positions: ownedPositions(pos.positions, own),
       perps: perps.map((x) => ({ asset_id: x.asset_id, symbol: x.symbol, ...(x.max_leverage ? { max_leverage: x.max_leverage } : {}) })),
       marks,
+      ...(pricesAt ? { pricesAt: pricesAt.toISOString() } : {}),
     };
   };
 
@@ -381,7 +388,8 @@ export function startTrading(d: TradingDeps): () => void {
         },
         createGateway: (userId) => onboardUser({ tm, repo: onboarding, masterKey, env: env.TM_ENV }, userId),
         gatewayAllowed: () => Boolean(d.tokens) && Date.now() >= gatewayBackoffUntil,
-        isGatewayRefusal: (e) => e instanceof TmApiError && e.status === 422 && /user limit/i.test(e.message),
+        // Any 403 or 422 on user creation is an organisation-level refusal (e.g. the user limit), whatever the wording.
+        isGatewayRefusal: (e) => e instanceof TmApiError && (e.status === 403 || e.status === 422),
         onGatewayRefused: (e) => {
           gatewayBackoffUntil = Date.now() + GATEWAY_BACKOFF_MS;
           log.warn({ requestId: e instanceof TmApiError ? e.requestId : undefined, retryAt: new Date(gatewayBackoffUntil).toISOString() }, "gateway_user_limit_reached");

@@ -30,6 +30,8 @@ export interface FloorInputs {
   marks: Readonly<Record<string, string>>;
   /** Hourly funding rate by perp asset id (positive means shorts receive). Optional. */
   funding?: Readonly<Record<string, string>>;
+  /** Time of the oldest perp mark used (ISO). Feeds the stale-price guard; defaults to `now`. */
+  pricesAt?: string;
 }
 
 export interface FloorParams {
@@ -164,7 +166,7 @@ export function decideFloor(m: FloorMandate, state: CppiState, inp: FloorInputs,
       hedgeNow,
       hedgeTarget: cppi.hedgeTarget,
       riskyValue,
-      priceAt: now,
+      priceAt: inp.pricesAt ? new Date(inp.pricesAt) : now,
       pauseAll: false,
       userRevoked: false,
     },
@@ -172,6 +174,7 @@ export function decideFloor(m: FloorMandate, state: CppiState, inp: FloorInputs,
     now,
   );
   const overHedged = guards.some((g) => g.kind === "reduce_to_target");
+  const stalePrice = guards.some((g) => g.kind === "pause" && g.reason === "stale_price");
   const symbolOf = (id: string) => inp.perps.find((q) => q.asset_id === id)?.symbol ?? id;
   const warnings: string[] = [];
   for (const g of guards) {
@@ -181,7 +184,7 @@ export function decideFloor(m: FloorMandate, state: CppiState, inp: FloorInputs,
   }
 
   const drafts: FloorDraft[] = [];
-  if (cppi.trade || overHedged) {
+  if (!stalePrice && (cppi.trade || overHedged)) {
     for (const t of cppi.legTargets) {
       const mark = markOf(t.key);
       if (mark.lte(0)) {
@@ -207,7 +210,7 @@ export function decideFloor(m: FloorMandate, state: CppiState, inp: FloorInputs,
   // A Floor short on a perp that no held stock maps to any more (sold out, or mandate narrowed) is closed.
   const legIds = new Set(perpLegs.keys());
   const orphans = inp.positions.filter((x) => !legIds.has(x.asset_id) && m.allowedPerps.includes(x.asset_id));
-  const orphanDrafts = closeDrafts(orphans, p);
+  const orphanDrafts = stalePrice ? [] : closeDrafts(orphans, p);
   drafts.push(...orphanDrafts);
   const orphanNote = orphanDrafts.length
     ? ` Closed the Floor hedge on ${orphans.map((x) => inp.perps.find((q) => q.asset_id === x.asset_id)?.symbol ?? x.asset_id).join(", ")}: no matching stock is held any more.`
@@ -220,6 +223,6 @@ export function decideFloor(m: FloorMandate, state: CppiState, inp: FloorInputs,
     : orphanDrafts.length
       ? `Floor target ${fmtUsd(cppi.floor)}.`
       : `No change: ${cppi.blockedBy.length ? cppi.blockedBy.join(", ").replaceAll("_", " ") : "hedge already on target"} (cushion ${fmtPct(cppi.cushionRatio, 1)}, target floor ${fmtUsd(cppi.floor)}).`;
-  const explanation = base + orphanNote;
+  const explanation = stalePrice ? `No change: the latest perp price is too old to trade on (target floor ${fmtUsd(cppi.floor)}).` : base + orphanNote;
   return { cppi, drafts, explanation, skipped, warnings };
 }
