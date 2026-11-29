@@ -8,8 +8,11 @@ import "./globals.css";
 const montserrat = Montserrat({ variable: "--font-montserrat", subsets: ["latin"], weight: ["400", "500", "700"] });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.APP_ORIGIN ?? "http://localhost:3000"),
   title: "Glade · protection for tokenized stocks",
-  description: "Shield, Floor and Bell: hedges for tokenized US stocks on True Markets, including when Wall Street is closed.",
+  description: "Hedge, Limit and Overnight: protection for tokenized US stocks on True Markets, including when Wall Street is closed.",
+  openGraph: { type: "website", siteName: "Glade" },
+  twitter: { card: "summary_large_image" },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
