@@ -39,6 +39,14 @@ function bestPerSymbol(rows: Row[]): StockListing[] {
 const stockSpot = () =>
   and(eq(schema.assetRegistry.env, tmEnv()), eq(schema.assetRegistry.type, "spot"), eq(schema.assetRegistry.assetClass, "stock"));
 
+/** Every listed tokenized stock (best listing per symbol), A to Z. The registry changes rarely. */
+export async function listStocks(): Promise<StockListing[]> {
+  "use cache";
+  cacheLife("hours");
+  const rows = await db().select().from(schema.assetRegistry).where(stockSpot());
+  return bestPerSymbol(rows).sort((a, b) => a.symbol.localeCompare(b.symbol));
+}
+
 /** Tokenized stocks whose symbol starts with, or name contains, `q`. */
 export async function searchStocks(q: string): Promise<StockListing[]> {
   const term = q.trim().replace(/[%_\\]/g, "");

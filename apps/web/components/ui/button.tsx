@@ -6,20 +6,20 @@ type Variant = "primary" | "secondary" | "ghost";
 type Size = "sm" | "md" | "lg";
 
 const variants: Record<Variant, string> = {
-  primary: "bg-forest text-paper hover:bg-forest-deep",
-  secondary: "border border-forest/30 text-forest hover:bg-sand",
-  ghost: "text-forest hover:bg-sand",
+  primary: "bg-accent text-on-accent font-semibold hover:bg-accent/85 shadow-[0_0_0_1px_color-mix(in_oklab,var(--accent)_60%,transparent)]",
+  secondary: "bg-raised text-fg hover:bg-line",
+  ghost: "text-fg-soft hover:bg-raised hover:text-fg",
 };
 const sizes: Record<Size, string> = {
-  sm: "h-8 px-3.5 text-xs",
-  md: "h-10 px-5 text-sm",
-  lg: "h-12 px-7 text-sm",
+  sm: "h-9 px-4 text-xs",
+  md: "h-11 px-6 text-sm",
+  lg: "h-14 px-8 text-base",
 };
 
 /** Class string for button styling, for use on custom elements. */
 export const buttonClass = (variant: Variant = "primary", size: Size = "md", extra?: string) =>
   cn(
-    "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full font-medium transition-colors duration-150 disabled:pointer-events-none disabled:opacity-50",
+    "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full font-medium transition-colors duration-150 disabled:pointer-events-none disabled:bg-raised disabled:text-fg-soft disabled:shadow-none",
     variants[variant],
     sizes[size],
     extra,

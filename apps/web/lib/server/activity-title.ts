@@ -1,13 +1,16 @@
 const DECISION_TITLE: Record<string, string> = {
-  bell_report: "Bell report",
-  bell_report_unavailable: "Bell report unavailable",
-  bell_snapshot: "Bell estimate saved",
-  bell_unwind_stuck: "Bell unwind needs attention",
-  floor_wind_down: "Floor wound down",
+  bell_report: "Overnight report",
+  bell_report_unavailable: "Overnight report unavailable",
+  bell_snapshot: "Overnight estimate saved",
+  bell_unwind_stuck: "Overnight hedge still closing",
+  floor_wind_down: "Limit hedge closed",
 };
 
 /** Plain-English title for an engine decision; unknown actions fall back to their words. */
-export const decisionTitle = (action: string) => DECISION_TITLE[action] ?? action.replaceAll("_", " ");
+export const decisionTitle = (action: string) => {
+  const words = action.replaceAll("_", " ").replace(/^floor\b/, "limit").replace(/^bell\b/, "overnight");
+  return DECISION_TITLE[action] ?? words.charAt(0).toUpperCase() + words.slice(1);
+};
 
 const usd = (v: string) => `$${Number(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -20,13 +23,13 @@ export function orderTitle(kind: string, qty: string, qtyUnit: string, symbol: s
     case "spot_sell":
       return `Sell ${amount}`;
     case "open":
-      return `Open a short hedge: ${qty} ${symbol} perp`;
+      return `Hedge ${qty} ${symbol}`;
     case "increase":
-      return `Raise the hedge: short ${qty} more ${symbol} perp`;
+      return `Raise the ${symbol} hedge by ${qty}`;
     case "decrease":
-      return `Trim the hedge: buy back ${qty} ${symbol} perp`;
+      return `Trim the ${symbol} hedge by ${qty}`;
     case "close":
-      return `Close the hedge: buy back ${qty} ${symbol} perp`;
+      return `Remove the ${symbol} hedge (${qty})`;
     default:
       return `${kind.replaceAll("_", " ")}: ${amount}`;
   }

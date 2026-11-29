@@ -2,14 +2,16 @@
 
 import { useEffect, useState } from "react";
 import { RangeBar } from "@/components/charts/range-bar";
-import { Card } from "@/components/ui/card";
-import { Stat } from "@/components/ui/stat";
-import { Pill } from "@/components/ui/badge";
+import { Tile } from "@/components/ui/bento";
+import { Delta } from "@/components/ui/stat";
 import { signedPct, usd } from "@/lib/client/format";
 import type { BellView } from "@/lib/server/bell";
 
+// Every time on Bell is shown in New York time with an "ET" suffix, so server and browser render the same text.
 const nyTime = (iso: string) =>
   new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+const nyClock = (iso: string) =>
+  new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit", second: "2-digit" }).format(new Date(iso));
 
 function countdown(iso: string, now: number): string {
   let s = Math.max(0, Math.floor((Date.parse(iso) - now) / 1000));
@@ -21,32 +23,76 @@ function countdown(iso: string, now: number): string {
   return d > 0 ? `${d}d ${h}h ${m}m` : h > 0 ? `${h}h ${m}m` : `${m}m ${s % 60}s`;
 }
 
-function ClosureBanner({ closure }: { closure: NonNullable<BellView["closure"]> }) {
-  const [now, setNow] = useState(() => Date.now());
+/**
+ * Ticking clock that starts from the server's render time, so the first client render matches the server HTML
+ * (no hydration mismatch), then follows the browser clock.
+ */
+function useNow(serverNow: string) {
+  const [now, setNow] = useState(() => Date.parse(serverNow));
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
+    const tick = () => setNow(Date.now());
+    const first = setTimeout(tick, 0);
+    const t = setInterval(tick, 1000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(t);
+    };
   }, []);
+  return now;
+}
+
+function ClosureBanner({ closure, serverNow, updated }: { closure: NonNullable<BellView["closure"]>; serverNow: string; updated: string }) {
+  const now = useNow(serverNow);
   const passed = Date.parse(closure.openAt) <= now;
   return (
-    <Card tone="feature" className="relative overflow-hidden bg-dots">
-      <div className="relative flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
-        <div>
-          <p className="label !text-paper/70">Closed · {closure.kind}</p>
-          <p className="headline mt-2 !text-paper">
-            NYSE reopens {nyTime(closure.openAt)} ET
-          </p>
-          <p className="mt-1 text-sm text-paper/70">Closed since {nyTime(closure.closeAt)} ET. Estimates below move with the perp.</p>
-        </div>
-        <div className="text-right" role="timer" aria-label="Time until NYSE opens">
-          <p className="label !text-paper/70">Opens in</p>
-          <p className="num text-3xl text-paper sm:text-4xl">{passed ? "now" : countdown(closure.openAt, now)}</p>
-        </div>
+    <Tile col={5} className="justify-between gap-8 p-8">
+      <div className="flex items-start justify-between gap-4">
+        <h2 className="headline">NYSE reopens {nyTime(closure.openAt)} ET</h2>
+        <span className="inline-flex shrink-0 items-center rounded-full border border-border px-3 py-1 text-xs text-fg-soft">{closure.kind} closure</span>
       </div>
-    </Card>
+      <div role="timer" aria-label="Time until NYSE opens">
+        <p className="text-sm text-fg-soft">Opens in</p>
+        <p className="hero-num mt-2 text-7xl">{passed ? "now" : countdown(closure.openAt, now)}</p>
+        <p className="mt-4 text-sm text-fg-soft">Closed since {nyTime(closure.closeAt)} ET</p>
+      </div>
+      <p className="border-t border-border pt-4 text-xs text-fg-soft">
+        Updated <span className="num">{nyClock(updated)} ET</span>
+      </p>
+    </Tile>
   );
 }
 
+function OpenBanner({ nextClose, serverNow }: { nextClose: string; serverNow: string }) {
+  const now = useNow(serverNow);
+  const passed = Date.parse(nextClose) <= now;
+  return (
+    <Tile col={5} className="justify-between gap-8 p-8">
+      <div className="flex items-start justify-between gap-4">
+        <h2 className="headline">Overnight is waiting for the close</h2>
+        <span className="inline-flex shrink-0 items-center rounded-full border border-border px-3 py-1 text-xs text-fg-soft">Market open</span>
+      </div>
+      <div role="timer" aria-label="Time until NYSE closes">
+        <p className="text-sm text-fg-soft">Overnight starts estimating in</p>
+        <p className="hero-num mt-2 text-6xl">{passed ? "now" : countdown(nextClose, now)}</p>
+        <p className="mt-4 text-sm text-fg-soft">Next close {nyTime(nextClose)} ET</p>
+      </div>
+    </Tile>
+  );
+}
+
+/** Round symbol chip: the first letters of the ticker on a raised disc. */
+function SymbolChip({ symbol }: { symbol: string }) {
+  return (
+    <span aria-hidden className="num grid h-10 w-10 shrink-0 place-items-center rounded-full border border-border bg-raised text-xs font-semibold text-fg">
+      {symbol.slice(0, 2)}
+    </span>
+  );
+}
+
+/**
+ * Bell tiles for the page's bento grid: the closure banner and one tile per symbol.
+ * While the market is open it renders a single "waiting for the close" tile instead.
+ */
 export function BellBoard({ initial }: { initial: BellView }) {
   const [view, setView] = useState(initial);
   const [updated, setUpdated] = useState<string>(initial.now);
@@ -72,70 +118,53 @@ export function BellBoard({ initial }: { initial: BellView }) {
   }, [closed]);
 
   if (!view.closure) {
-    return (
-      <Card tone="sunken">
-        <p className="label">Market open</p>
-        <p className="headline mt-2">Bell is waiting for the close</p>
-        <p className="mt-2 max-w-2xl text-sm text-ink-soft">
-          The market is open. Bell starts estimating at the close, when the stock stops trading on NYSE and the perp keeps
-          moving. Next close {nyTime(view.nextClose)} ET.
-        </p>
-      </Card>
-    );
+    return <OpenBanner nextClose={view.nextClose} serverNow={initial.now} />;
   }
 
   return (
-    <div className="space-y-5">
-      <ClosureBanner closure={view.closure} />
-      <ul className="grid gap-4 md:grid-cols-2">
-        {view.cards.map((c) => {
-          const gapNum = c.gap === null ? null : Number(c.gap);
-          const band = Number(c.band);
-          return (
-            <li key={c.symbol}>
-              <Card as="article" aria-label={`${c.symbol} opening estimate`} className="h-full">
-                <div className="flex items-center justify-between gap-3">
-                  <h3 className="headline">{c.symbol}</h3>
-                  <Pill tone="outline">estimate</Pill>
+    <>
+      <ClosureBanner closure={view.closure} serverNow={initial.now} updated={updated} />
+      {view.cards.map((c) => {
+        const gapNum = c.gap === null ? null : Number(c.gap);
+        const band = Number(c.band);
+        return (
+          <Tile key={c.symbol} as="article" col={6} aria-label={`${c.symbol} opening estimate`} className="gap-5">
+            <div className="flex items-center gap-3">
+              <SymbolChip symbol={c.symbol} />
+              <h3 className="headline">{c.symbol}</h3>
+              <span className="label ml-auto">Opening estimate</span>
+            </div>
+            {c.impliedOpen && c.close && c.markNow ? (
+              <>
+                <div className="flex items-baseline gap-3">
+                  <span className="hero-num text-5xl">{usd(c.impliedOpen)}</span>
+                  {gapNum !== null && <Delta value={signedPct(gapNum)} />}
+                  <span className="num ml-auto text-xs text-fg-soft">± {(band * 100).toFixed(1)}% band</span>
                 </div>
-                {c.impliedOpen && c.close && c.markNow ? (
-                  <>
-                    <Stat
-                      className="mt-4"
-                      label="Opening estimate"
-                      value={usd(c.impliedOpen)}
-                      delta={gapNum === null ? null : signedPct(gapNum)}
-                      note={`± ${(band * 100).toFixed(1)}% band`}
-                    />
-                    <RangeBar className="mt-4" close={Number(c.close)} estimate={Number(c.impliedOpen)} band={band} />
-                    <dl className="mt-4 grid grid-cols-3 gap-2 border-t border-border pt-4">
-                      <div>
-                        <dt className="label">Close</dt>
-                        <dd className="num mt-1 text-sm">{usd(c.close)}</dd>
-                      </div>
-                      <div>
-                        <dt className="label">Perp now</dt>
-                        <dd className="num mt-1 text-sm">{usd(c.markNow)}</dd>
-                      </div>
-                      <div>
-                        <dt className="label">Basis</dt>
-                        <dd className="num mt-1 text-sm">{c.basisBp} bp</dd>
-                      </div>
-                    </dl>
-                  </>
-                ) : (
-                  <p className="mt-4 text-sm text-ink-soft">No estimate: {c.error ?? "waiting for data"}.</p>
-                )}
-              </Card>
-            </li>
-          );
-        })}
-      </ul>
-      <p className="text-xs text-ink-soft">
-        Updated {new Date(updated).toLocaleTimeString()} · refreshes every 15 s. The ± band is the root-mean-square error of
-        this method over the last {view.calibration.closures} closures ({view.calibration.sigmaBp} bp overall). Estimates, not
-        guarantees.
-      </p>
-    </div>
+                <RangeBar close={Number(c.close)} estimate={Number(c.impliedOpen)} band={band} />
+                <dl className="mt-auto grid grid-cols-3 gap-2 border-t border-border pt-4">
+                  <div>
+                    <dt className="label">Close</dt>
+                    <dd className="num mt-1 text-sm">{usd(c.close)}</dd>
+                  </div>
+                  <div className="text-center">
+                    <dt className="label">Perp now</dt>
+                    <dd className="num mt-1 text-sm">{usd(c.markNow)}</dd>
+                  </div>
+                  <div className="text-right">
+                    <dt className="label">Basis</dt>
+                    <dd className="num mt-1 text-sm">{c.basisBp} bp</dd>
+                  </div>
+                </dl>
+              </>
+            ) : (
+              <p className="flex flex-1 items-center rounded-2xl border border-dashed border-border px-5 py-8 text-sm text-fg-soft">
+                No estimate: {c.error ?? "waiting for data"}.
+              </p>
+            )}
+          </Tile>
+        );
+      })}
+    </>
   );
 }

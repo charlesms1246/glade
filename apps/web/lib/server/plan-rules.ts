@@ -10,7 +10,7 @@ export const bellUnwindAt = (closure: { openAt: Date }) => new Date(closure.open
 
 /** A Bell plan may be placed only during the closure it was planned for. */
 export function bellPlanError(unwindAt: string | undefined, closure: { openAt: Date } | null): string | null {
-  if (!closure) return "The market has opened; this Shield until the bell plan can no longer be placed.";
+  if (!closure) return "The market has opened; this Hedge overnight plan can no longer be placed.";
   if (unwindAt !== bellUnwindAt(closure)) return "This plan was made for a different market closure. Review a fresh one.";
   return null;
 }

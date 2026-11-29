@@ -1,8 +1,7 @@
 import { currentClosure } from "@glade/calendar";
 import Link from "next/link";
-import { Card } from "@/components/ui/card";
-import { PageHeader } from "@/components/ui/page-header";
-import { SectionLabel } from "@/components/ui/section-label";
+import { Bento, Tile } from "@/components/ui/bento";
+import { buttonClass } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { connection } from "next/server";
 import { Suspense } from "react";
@@ -24,18 +23,14 @@ async function ShieldUntilBell() {
   if (!currentClosure(new Date())) return null;
   if (!(await sessionUserId())) {
     return (
-      <Card tone="sunken" as="section" aria-labelledby="shield-bell-h">
-        <SectionLabel n={2}>Shield until the bell</SectionLabel>
-        <h2 id="shield-bell-h" className="headline mt-2">
-          Hedge your holdings while NYSE is closed
+      <Tile col={7} as="section" aria-labelledby="shield-bell-h" className="justify-between gap-8 p-9">
+        <h2 id="shield-bell-h" className="title">
+          Hedge <em>overnight</em>
         </h2>
-        <p className="mt-2 text-ink-soft">
-          <Link href="/login" className="text-forest underline underline-offset-2">
-            Sign in
-          </Link>{" "}
-          to shield your holdings until the bell. Paper trading only.
-        </p>
-      </Card>
+        <Link href="/login" className={buttonClass("primary", "lg", "self-start")}>
+          Sign in
+        </Link>
+      </Tile>
     );
   }
   return <BellShield />;
@@ -43,7 +38,16 @@ async function ShieldUntilBell() {
 
 async function Accuracy() {
   await connection();
-  return <BellAccuracy a={await bellAggregate()} />;
+  // While a closure runs the Shield tile sits beside this one; when the market is open this tile spans the row.
+  const wide = !currentClosure(new Date());
+  return (
+    <Tile col={wide ? 12 : 5} as="section" aria-labelledby="accuracy-h" className="gap-6">
+      <h2 id="accuracy-h" className="headline">
+        How the estimates did
+      </h2>
+      <BellAccuracy a={await bellAggregate()} layout={wide ? "row" : "stack"} />
+    </Tile>
+  );
 }
 
 async function MyReports() {
@@ -51,69 +55,55 @@ async function MyReports() {
   const uid = await sessionUserId();
   if (!uid) return null;
   return (
-    <section className="mt-10" aria-labelledby="my-reports-h">
-      <h3 id="my-reports-h" className="headline">
+    <Tile col={12} as="section" aria-labelledby="my-reports-h" className="gap-6">
+      <h2 id="my-reports-h" className="headline">
         Your reports
-      </h3>
-      <div className="mt-4">
-        <BellReportCards cards={await bellReports(uid)} />
-      </div>
-    </section>
+      </h2>
+      <BellReportCards cards={await bellReports(uid)} />
+    </Tile>
   );
 }
 
 export default function BellPage() {
   return (
-    <div className="mx-auto max-w-6xl space-y-12 px-4 py-8 sm:px-6 sm:py-12">
-      <PageHeader
-        label="Bell · closure-gap estimate"
-        title={
-          <>
+    <div className="p-3.5">
+      <Bento>
+        <Tile col={7} className="justify-between gap-8 p-9">
+          <Suspense fallback={<Skeleton className="h-9 w-72" />}>
+            <div className="self-start">
+              <LiveStatus />
+            </div>
+          </Suspense>
+          <h1 className="display-lg">
             Where will the stock <em>open</em>?
-          </>
-        }
-        description="While NYSE is closed, each stock's perpetual keeps trading. Bell records the perp's premium to the stock at the close, then reads the perp now to estimate where the stock will open."
-        actions={
-          <Suspense fallback={<Skeleton className="h-9 w-56" />}>
-            <LiveStatus />
-          </Suspense>
-        }
-      />
+          </h1>
+        </Tile>
 
-      <section aria-labelledby="board-h">
-        <SectionLabel n={1}>Closure estimates</SectionLabel>
-        <h2 id="board-h" className="sr-only">
-          Closure estimates
-        </h2>
-        <div className="mt-4">
-          <Suspense fallback={<Skeleton className="h-64 w-full" />}>
-            <Board />
-          </Suspense>
-        </div>
-      </section>
+        <h2 className="sr-only">Closure estimates</h2>
+        <Suspense
+          fallback={
+            <>
+              <Skeleton className="col-span-5 h-72 rounded-3xl" />
+              <Skeleton className="col-span-6 h-80 rounded-3xl" />
+              <Skeleton className="col-span-6 h-80 rounded-3xl" />
+            </>
+          }
+        >
+          <Board />
+        </Suspense>
 
-      <Suspense fallback={null}>
-        <ShieldUntilBell />
-      </Suspense>
+        <Suspense fallback={null}>
+          <ShieldUntilBell />
+        </Suspense>
 
-      <section aria-labelledby="accuracy-h">
-        <SectionLabel n={3}>Track record</SectionLabel>
-        <h2 id="accuracy-h" className="title mt-2">
-          How the estimates did
-        </h2>
-        <p className="mt-2 max-w-2xl text-sm text-ink-soft">
-          Across every Shield until the bell: how far the actual open landed from the estimate, and how often it fell inside
-          the ± band shown at the time.
-        </p>
-        <div className="mt-5">
-          <Suspense fallback={<Skeleton className="h-24 w-full" />}>
-            <Accuracy />
-          </Suspense>
-        </div>
+        <Suspense fallback={<Skeleton className="col-span-5 h-56 rounded-3xl" />}>
+          <Accuracy />
+        </Suspense>
+
         <Suspense fallback={null}>
           <MyReports />
         </Suspense>
-      </section>
+      </Bento>
     </div>
   );
 }

@@ -11,6 +11,7 @@ export async function LiveStatus() {
       nextOpen={nextOpen(now).toISOString()}
       nextClose={nextClose(now).toISOString()}
       kind={currentClosure(now)?.kind ?? null}
+      now={now.toISOString()}
     />
   );
 }

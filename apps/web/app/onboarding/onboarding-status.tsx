@@ -4,26 +4,36 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { SectionLabel } from "@/components/ui/section-label";
 import { api } from "@/lib/client/http";
 
 type Status = { ready: false } | { ready: true; cashUsd: string; tmLinked: boolean };
 
 const steps = ["Create passkey", "Prepare paper account", "Start"];
 
+/** Subtle step indicator: a dot per step joined by a thin line; the current step's name is shown beneath. */
 function Steps({ current }: { current: number }) {
   return (
-    <ol aria-label="Onboarding steps" className="mb-5 flex items-center gap-2 text-xs">
-      {steps.map((label, i) => (
-        <li key={label} aria-current={i === current ? "step" : undefined} className="flex flex-1 flex-col gap-1.5">
-          <span className={`h-1 rounded-full ${i <= current ? "bg-forest" : "bg-sand-deep"}`} />
-          <span className={i === current ? "font-medium text-forest-deep" : "text-ink-soft"}>
-            <span className="num">{i + 1}</span> {label}
-            {i < current && <span className="sr-only"> (done)</span>}
-          </span>
-        </li>
-      ))}
-    </ol>
+    <div className="mb-8">
+      <ol aria-label="Onboarding steps" className="flex items-center">
+        {steps.map((label, i) => (
+          <li key={label} aria-current={i === current ? "step" : undefined} className="flex flex-1 items-center last:flex-none">
+            <span
+              className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                i < current ? "bg-accent" : i === current ? "bg-accent shadow-[0_0_0_4px_color-mix(in_oklab,var(--accent)_25%,transparent)]" : "border border-fg-soft"
+              }`}
+            />
+            <span className="sr-only">
+              {label}
+              {i < current ? " (done)" : ""}
+            </span>
+            {i < steps.length - 1 && <span aria-hidden className={`mx-2 h-px flex-1 ${i < current ? "bg-accent" : "bg-line"}`} />}
+          </li>
+        ))}
+      </ol>
+      <p aria-hidden className="mt-3 text-xs text-fg-soft">
+        {steps[current]}
+      </p>
+    </div>
   );
 }
 
@@ -69,35 +79,42 @@ export function OnboardingStatus() {
 
   if (!status.ready) {
     return (
-      <Card as="section" aria-labelledby="onb-h" className="w-full max-w-md sm:p-8" aria-live="polite">
+      <Card as="section" aria-labelledby="onb-h" className="relative w-full max-w-md p-9" aria-live="polite">
         <Steps current={1} />
-        <h1 id="onb-h" className="title">Welcome to Glade</h1>
-        <p className="mt-3 font-medium">Setting up your paper account…</p>
-        <p className="mt-2 text-sm text-ink-soft">
-          Your passkey is set. Glade is creating your paper account and funding it with paper USDC. This usually takes a few seconds.
-        </p>
-        <div aria-hidden className="mt-5 h-1.5 overflow-hidden rounded-full bg-sand-deep">
-          <div className="h-full w-1/3 animate-pulse rounded-full bg-forest" />
+        <h1 id="onb-h" className="title">
+          Welcome to <em>Glade</em>
+        </h1>
+        <p className="mt-4 font-medium">Setting up your paper account…</p>
+        <div aria-hidden className="mt-6 h-1.5 overflow-hidden rounded-full bg-line">
+          <div className="h-full w-1/3 animate-pulse rounded-full bg-accent" />
         </div>
-        {slow && <p className="mt-3 text-sm text-ink-soft">This is taking longer than usual. You can leave this page open or check back in a minute.</p>}
-        {error && <p className="mt-3 text-sm text-rose">{error}</p>}
+        {slow && <p className="mt-3 text-sm text-fg-soft">Taking longer than usual.</p>}
+        {error && (
+          <p className="mt-4 flex gap-2 rounded-2xl border border-dashed border-fg/40 p-4 text-sm text-alert">
+            <span aria-hidden className="font-semibold">!</span>
+            <span>{error}</span>
+          </p>
+        )}
       </Card>
     );
   }
 
   return (
-    <Card as="section" aria-labelledby="onb-h" className="w-full max-w-md sm:p-8" aria-live="polite">
+    <Card as="section" aria-labelledby="onb-h" className="relative w-full max-w-md p-9" aria-live="polite">
       <Steps current={2} />
-      <SectionLabel>Paper account ready</SectionLabel>
-      <h1 id="onb-h" className="num mt-2 font-display text-4xl text-forest-deep">{usd(status.cashUsd)}</h1>
-      <p className="label mt-1">paper USDC</p>
-      <p className="mt-4 text-sm text-ink-soft">Simulated funds for practice. Prices are live; no real money moves. Taking you to Buy…</p>
-      <p className="mt-2 text-xs text-ink-soft">
-        True Markets account: {status.tmLinked ? "linked" : "pending (optional; paper trading works without it)"}
-      </p>
-      <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-        <Button href="/buy" size="lg">Buy a stock to protect</Button>
-        <Button href="/home" variant="secondary" size="lg">Go to home</Button>
+      <h1 id="onb-h" className="hero-num text-6xl text-fg">
+        {usd(status.cashUsd)}
+      </h1>
+      <p className="mt-2 text-sm text-fg-soft">Paper USDC</p>
+      <p className="mt-4 text-sm text-fg-soft">Taking you to Buy…</p>
+      <p className="mt-2 text-xs text-fg-soft">True Markets account: {status.tmLinked ? "linked" : "pending"}</p>
+      <div className="mt-8 flex flex-col gap-3">
+        <Button href="/buy" size="lg" className="w-full">
+          Buy a stock to protect
+        </Button>
+        <Button href="/home" variant="secondary" size="lg" className="w-full">
+          Go to home
+        </Button>
       </div>
     </Card>
   );

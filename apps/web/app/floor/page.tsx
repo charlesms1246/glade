@@ -13,14 +13,10 @@ async function Gate() {
 
 export default function FloorPage() {
   return (
-    <div className="mx-auto max-w-6xl px-6 py-10 sm:py-14">
-      <PageHeader
-        label="02 · Floor"
-        title="Floor"
-        description="Sign a mandate once. Glade then adjusts a short hedge on your behalf to keep your equity above a target you choose, within limits your passkey signed."
-      />
-      <div className="mt-8 sm:mt-10">
-        <Suspense fallback={<Skeleton className="h-64 w-full" />}>
+    <div className="p-3.5">
+      <PageHeader title={<>Set a <em>Limit</em></>} />
+      <div className="mt-8">
+        <Suspense fallback={<Skeleton className="h-[32rem] w-full rounded-3xl" />}>
           <Gate />
         </Suspense>
       </div>

@@ -5,7 +5,10 @@ export function TickerChip({ symbol, className }: { symbol: string; className?: 
   return (
     <span
       aria-hidden
-      className={cn("num inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sand text-xs font-medium text-forest-deep", className)}
+      className={cn(
+        "num inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-border bg-raised text-[11px] font-semibold tracking-tight text-fg",
+        className,
+      )}
     >
       {symbol.slice(0, 4)}
     </span>

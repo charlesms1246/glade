@@ -1,12 +1,11 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { FillStatus } from "@/components/fill-status";
 import { TickerChip } from "@/components/ticker-chip";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { Bento, Tile } from "@/components/ui/bento";
 import { cn } from "@/components/ui/cn";
-import { SectionLabel } from "@/components/ui/section-label";
 import { approve, type Offer } from "@/lib/client/approve";
 import { usd, qty } from "@/lib/client/format";
 import { api, errText } from "@/lib/client/http";
@@ -14,14 +13,23 @@ import type { BuyPlan } from "@/lib/server/buy";
 import type { StockListing } from "@/lib/server/market";
 
 const PRESETS = ["25", "100", "250"];
+const LIST_MAX = 60;
+
+/** Same rule as the server search: ticker starts with, or name contains, the text; an exact ticker first. */
+function filterStocks(all: readonly StockListing[], q: string): StockListing[] {
+  const t = q.trim().toLowerCase();
+  if (!t) return all.slice(0, LIST_MAX);
+  const hits = all.filter((s) => s.symbol.toLowerCase().startsWith(t) || (s.name ?? "").toLowerCase().includes(t));
+  return hits
+    .sort((a, b) => Number(b.symbol.toLowerCase() === t) - Number(a.symbol.toLowerCase() === t) || a.symbol.length - b.symbol.length)
+    .slice(0, LIST_MAX);
+}
 
 export function BuyFlow() {
   const uid = useId();
   const listId = `${uid}-list`;
   const [q, setQ] = useState("");
-  const [results, setResults] = useState<StockListing[]>([]);
-  const [searched, setSearched] = useState(false);
-  const [open, setOpen] = useState(false);
+  const [all, setAll] = useState<StockListing[] | null>(null);
   const [active, setActive] = useState(0);
   const [pick, setPick] = useState<StockListing | null>(null);
   const [amount, setAmount] = useState("25");
@@ -30,19 +38,13 @@ export function BuyFlow() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // The whole list is loaded once and filtered locally: no request per keystroke.
   useEffect(() => {
-    if (!q.trim() || pick?.symbol === q) return;
-    const t = setTimeout(async () => {
-      try {
-        setResults((await api<{ results: StockListing[] }>(`/api/stocks?q=${encodeURIComponent(q)}`)).results);
-        setSearched(true);
-        setActive(0);
-      } catch (e) {
-        setError(errText(e));
-      }
-    }, 250);
-    return () => clearTimeout(t);
-  }, [q, pick]);
+    api<{ results: StockListing[] }>("/api/stocks")
+      .then((r) => setAll(r.results))
+      .catch((e) => setError(errText(e)));
+  }, []);
+  const results = useMemo(() => (all ? filterStocks(all, q) : []), [all, q]);
 
   async function step(fn: () => Promise<void>) {
     setBusy(true);
@@ -51,6 +53,8 @@ export function BuyFlow() {
       await fn();
     } catch (e) {
       setError(errText(e));
+      // An expired plan can't be approved; go back to the preview step.
+      if (/expired/i.test(errText(e))) setOffer(null);
     } finally {
       setBusy(false);
     }
@@ -59,8 +63,6 @@ export function BuyFlow() {
   const choose = (r: StockListing) => {
     setPick(r);
     setQ(r.symbol);
-    setResults([]);
-    setOpen(false);
     setOffer(null);
   };
   const preview = () => step(async () => setOffer(await api<Offer<BuyPlan>>("/api/buy/plan", { symbol: pick!.symbol, usd: amount })));
@@ -72,206 +74,248 @@ export function BuyFlow() {
 
   if (intentId && offer) {
     return (
-      <Card aria-live="polite" className="space-y-1">
-        <SectionLabel>Order queued</SectionLabel>
-        <p className="headline pt-2">Your paper buy of {offer.plan.symbol} is with Glade&apos;s executor</p>
-        <p className="text-sm text-ink-soft">
-          {usd(offer.plan.usd)} of {offer.plan.symbol} fills at the live price within a few seconds. No real money moves.
-        </p>
-        <FillStatus match={(it) => it.id === `i:${intentId}`} expected={1} />
-        <div className="flex flex-wrap gap-3 pt-5">
-          <Button href="/activity">Follow it in Activity</Button>
-          <Button href="/shield" variant="secondary">
-            Shield your holdings
-          </Button>
-        </div>
-      </Card>
+      <Bento>
+        <Tile col={8} aria-live="polite" className="p-8">
+          <h2 className="headline">Your paper buy of {offer.plan.symbol} is with Glade&apos;s executor</h2>
+          <FillStatus match={(it) => it.id === `i:${intentId}`} expected={1} />
+        </Tile>
+        <Tile col={4} className="justify-end gap-6">
+          <div className="flex flex-col gap-3">
+            <Button href="/activity" size="lg" className="w-full">
+              Follow it in Activity
+            </Button>
+            <Button href="/shield" variant="secondary" size="lg" className="w-full">
+              Hedge your holdings
+            </Button>
+          </div>
+        </Tile>
+      </Bento>
     );
   }
 
-  const showList = open && !pick && results.length > 0;
+  const showList = !pick && results.length > 0;
   const announce = pick
     ? `${pick.symbol} selected`
-    : !q.trim() || !searched
+    : !q.trim() || !all
       ? ""
       : results.length === 0
         ? "No stocks found"
         : `${results.length} result${results.length === 1 ? "" : "s"}. Use the up and down arrows, then Enter to choose.`;
 
+  const field = "rounded-2xl bg-raised p-5";
   return (
-    <div className="grid gap-6 lg:grid-cols-5">
-      <Card className="space-y-7 lg:col-span-3">
-        <div>
-          <SectionLabel n={1}>Pick a stock</SectionLabel>
-          <label htmlFor={`${uid}-q`} className="mt-3 block text-sm font-medium">
-            Search by ticker or name
-          </label>
-          <div className="relative mt-2">
-            <input
-              id={`${uid}-q`}
-              role="combobox"
-              aria-expanded={showList}
-              aria-controls={listId}
-              aria-autocomplete="list"
-              aria-activedescendant={showList ? `${uid}-opt-${active}` : undefined}
-              value={q}
-              onChange={(e) => {
-                setQ(e.target.value);
-                setPick(null);
-                setOffer(null);
-                setOpen(true);
-                if (!e.target.value.trim()) {
-                  setResults([]);
-                  setSearched(false);
-                }
-              }}
-              onFocus={() => setOpen(true)}
-              onBlur={() => setTimeout(() => setOpen(false), 120)}
-              onKeyDown={(e) => {
-                if (e.key === "ArrowDown" && results.length) {
-                  e.preventDefault();
-                  setOpen(true);
-                  setActive((a) => (a + 1) % results.length);
-                } else if (e.key === "ArrowUp" && results.length) {
-                  e.preventDefault();
-                  setActive((a) => (a - 1 + results.length) % results.length);
-                } else if (e.key === "Enter" && showList) {
-                  e.preventDefault();
-                  choose(results[active]!);
-                } else if (e.key === "Escape") setOpen(false);
-              }}
-              placeholder="e.g. NVDA"
-              autoComplete="off"
-              className="w-full rounded-xl border border-border bg-paper px-4 py-3 text-base outline-none focus-visible:border-forest focus-visible:ring-2 focus-visible:ring-forest/30"
-            />
-            <ul
-              id={listId}
-              role="listbox"
-              aria-label="Matching stocks"
-              hidden={!showList}
-              className="absolute z-10 mt-1 max-h-72 w-full overflow-auto rounded-xl border border-border bg-surface shadow-lg"
-            >
-              {results.map((r, i) => (
-                <li
-                  key={r.assetId}
-                  id={`${uid}-opt-${i}`}
-                  role="option"
-                  aria-selected={i === active}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => choose(r)}
-                  onMouseMove={() => setActive(i)}
-                  className={cn("flex cursor-pointer items-center gap-3 px-3 py-2.5", i === active && "bg-sand")}
-                >
-                  <TickerChip symbol={r.symbol} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-medium">{r.symbol}</span>
-                    <span className="block truncate text-sm text-ink-soft">{r.name ?? "Tokenized US stock"}</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <p role="status" aria-live="polite" className="sr-only">
-              {announce}
-            </p>
-          </div>
-          {pick ? (
-            <p className="mt-3 flex items-center gap-3 text-sm">
-              <TickerChip symbol={pick.symbol} className="h-8 w-8" />
-              <span>
-                <span className="font-medium">{pick.symbol}</span> <span className="text-ink-soft">{pick.name}</span>
-              </span>
-            </p>
-          ) : (
-            searched && q.trim() && results.length === 0 && <p className="mt-3 text-sm text-ink-soft">No stocks match &ldquo;{q}&rdquo;. Try a ticker like NVDA or AAPL.</p>
-          )}
+    <Bento>
+      <Tile as="section" aria-labelledby={`${uid}-pick-h`} col={7} row={2}>
+        <h2 id={`${uid}-pick-h`} className="headline">
+          Pick a stock
+        </h2>
+        <label htmlFor={`${uid}-q`} className="sr-only">
+          Search by ticker or name
+        </label>
+        <div className="relative mt-5">
+          <svg aria-hidden viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" className="pointer-events-none absolute left-5 top-1/2 -translate-y-1/2 text-fg-soft">
+            <circle cx="9" cy="9" r="5.5" />
+            <path d="m13.2 13.2 3.8 3.8" />
+          </svg>
+          <input
+            id={`${uid}-q`}
+            role="combobox"
+            aria-expanded={showList}
+            aria-controls={listId}
+            aria-autocomplete="list"
+            aria-activedescendant={showList ? `${uid}-opt-${active}` : undefined}
+            value={q}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setPick(null);
+              setOffer(null);
+              setActive(0);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown" && results.length) {
+                e.preventDefault();
+                setActive((a) => (a + 1) % results.length);
+              } else if (e.key === "ArrowUp" && results.length) {
+                e.preventDefault();
+                setActive((a) => (a - 1 + results.length) % results.length);
+              } else if (e.key === "Enter" && showList) {
+                e.preventDefault();
+                choose(results[active]!);
+              }
+            }}
+            placeholder="e.g. NVDA"
+            autoComplete="off"
+            className="h-14 w-full rounded-full border border-border bg-bg pl-13 pr-5 text-base outline-none transition-colors focus-visible:border-accent-ink focus-visible:ring-4 focus-visible:ring-accent/20"
+          />
         </div>
+        <p role="status" aria-live="polite" className="sr-only">
+          {announce}
+        </p>
+        <ul id={listId} role="listbox" aria-label="Matching stocks" hidden={!showList} className="-mx-3 mt-4 max-h-[26rem] overflow-auto">
+          {results.map((r, i) => (
+            <li
+              key={r.assetId}
+              id={`${uid}-opt-${i}`}
+              role="option"
+              aria-selected={i === active}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => choose(r)}
+              onMouseMove={() => setActive(i)}
+              className={cn("flex cursor-pointer items-center gap-4 rounded-2xl px-4 py-3", i === active && "bg-raised")}
+            >
+              <TickerChip symbol={r.symbol} />
+              <span className="min-w-0 flex-1">
+                <span className="block font-medium">{r.symbol}</span>
+                <span className="block truncate text-sm text-fg-soft">{r.name ?? "Tokenized US stock"}</span>
+              </span>
+              {(r.chain ?? r.venue) && <span className="num text-xs text-fg-soft">{r.chain ?? r.venue}</span>}
+            </li>
+          ))}
+        </ul>
+        {!showList &&
+          (pick ? (
+            <div className="mt-6 flex items-center gap-5 rounded-2xl bg-raised p-5">
+              <TickerChip symbol={pick.symbol} className="h-14 w-14 text-sm" />
+              <div className="min-w-0 flex-1">
+                <p className="headline">{pick.symbol}</p>
+                <p className="truncate text-sm text-fg-soft">{pick.name ?? "Tokenized US stock"}</p>
+              </div>
+              <span className="text-sm font-medium text-accent-ink">Selected</span>
+            </div>
+          ) : all && q.trim() && results.length === 0 ? (
+            <p className="mt-6 text-sm text-fg-soft">No stocks match &ldquo;{q}&rdquo;.</p>
+          ) : null)}
+      </Tile>
 
-        <div>
-          <SectionLabel n={2}>Amount</SectionLabel>
-          <label htmlFor={`${uid}-amt`} className="mt-3 block text-sm font-medium">
-            Amount (USD)
-          </label>
-          <div className="mt-2 flex items-baseline gap-2 border-b border-border focus-within:border-forest">
-            <span aria-hidden className="num text-4xl text-ink-soft">
-              $
-            </span>
-            <input
-              id={`${uid}-amt`}
-              inputMode="decimal"
-              value={amount}
-              onChange={(e) => {
-                setAmount(e.target.value);
-                setOffer(null);
-              }}
-              className="num w-full bg-transparent py-2 text-4xl text-forest-deep outline-none sm:text-5xl"
-            />
-          </div>
-          <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Quick amounts">
-            {PRESETS.map((p) => (
-              <button
-                key={p}
-                type="button"
-                aria-pressed={amount === p}
-                onClick={() => {
-                  setAmount(p);
+      <Tile as="section" aria-labelledby={`${uid}-order-h`} col={5} row={2}>
+        <h2 id={`${uid}-order-h`} className="headline">
+          Your order
+        </h2>
+
+        <div className="mt-5">
+          <div className={field}>
+            <div className="flex items-baseline justify-between">
+              <label htmlFor={`${uid}-amt`} className="text-sm text-fg-soft">
+                You pay
+              </label>
+              <span className="num text-xs text-fg-soft">USD · paper cash</span>
+            </div>
+            <div className="mt-2 flex items-baseline gap-1">
+              <span aria-hidden className="hero-num text-5xl text-fg-soft">
+                $
+              </span>
+              <input
+                id={`${uid}-amt`}
+                inputMode="decimal"
+                value={amount}
+                onChange={(e) => {
+                  setAmount(e.target.value);
                   setOffer(null);
                 }}
-                className={cn("num h-9 rounded-full border px-4 text-sm transition-colors duration-150", amount === p ? "border-forest bg-forest text-paper" : "border-border text-ink-soft hover:bg-sand")}
-              >
-                ${p}
-              </button>
-            ))}
+                className="hero-num w-full rounded-lg bg-transparent py-1 text-5xl text-fg outline-none"
+              />
+            </div>
+            <div className="mt-4 flex gap-2" role="group" aria-label="Quick amounts">
+              {PRESETS.map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  aria-pressed={amount === p}
+                  onClick={() => {
+                    setAmount(p);
+                    setOffer(null);
+                  }}
+                  className={cn(
+                    "num h-8 rounded-full px-4 text-xs font-medium transition-colors duration-150",
+                    amount === p ? "bg-accent text-on-accent" : "border border-border text-fg-soft hover:bg-line hover:text-fg",
+                  )}
+                >
+                  ${p}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div aria-hidden className="relative z-10 -my-3 flex justify-center">
+            <span className="flex h-11 w-11 items-center justify-center rounded-full border-4 border-surface bg-raised text-accent-ink">
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M8 2.5v11M3.5 9 8 13.5 12.5 9" />
+              </svg>
+            </span>
+          </div>
+
+          <div className={field}>
+            <div className="flex items-baseline justify-between">
+              <p className="text-sm text-fg-soft">You get (estimate)</p>
+              {offer && <span className="num text-xs text-fg-soft">@ {usd(offer.plan.price)} live</span>}
+            </div>
+            <div className="mt-2 flex items-center justify-between gap-4">
+              <p className={cn("hero-num truncate text-5xl", !offer && "text-fg-soft")}>{offer ? qty(offer.plan.estQty) : "—"}</p>
+              {pick ? (
+                <span className="flex shrink-0 items-center gap-2 rounded-full bg-surface py-1 pl-1 pr-3.5">
+                  <TickerChip symbol={pick.symbol} className="h-8 w-8 text-[10px]" />
+                  <span className="font-medium">{pick.symbol}</span>
+                </span>
+              ) : (
+                <span className="shrink-0 rounded-full border border-dashed border-border px-3.5 py-1.5 text-sm text-fg-soft">Pick a stock</span>
+              )}
+            </div>
           </div>
         </div>
 
-        <Button size="lg" loading={busy && !offer} disabled={busy || !pick || !amount} onClick={() => void preview()} className="w-full sm:w-auto">
-          Preview at live price
-        </Button>
-        {error && (
-          <p role="alert" className="text-sm text-rose">
-            {error}
-          </p>
-        )}
-      </Card>
-
-      <div className="lg:col-span-2">
         {offer ? (
-          <Card tone="sunken" className="space-y-5 lg:sticky lg:top-6">
-            <SectionLabel n={3}>Receipt</SectionLabel>
-            <h2 className="headline">
-              Buy {offer.plan.symbol} <span className="text-base text-ink-soft">{offer.plan.name}</span>
-            </h2>
-            <dl className="num grid grid-cols-2 gap-y-2.5 text-sm">
-              <dt className="text-ink-soft">Live price</dt>
-              <dd className="text-right">{usd(offer.plan.price)}</dd>
-              <dt className="text-ink-soft">You pay</dt>
-              <dd className="text-right">{usd(offer.plan.usd)}</dd>
-              <dt className="text-ink-soft">Fee ({Number(offer.plan.feeBp) / 100}%)</dt>
-              <dd className="text-right">{usd(offer.plan.feeUsd, 4)}</dd>
-              <dt className="text-ink-soft">You receive (estimate)</dt>
-              <dd className="text-right">
-                {qty(offer.plan.estQty)} {offer.plan.symbol}
-              </dd>
-              <dt className="text-ink-soft">Paper cash after</dt>
-              <dd className="text-right">{usd(Number(offer.plan.cashUsd) - Number(offer.plan.usd))}</dd>
-              <dt className="text-ink-soft">Per-order limit</dt>
-              <dd className="text-right">{usd(offer.plan.maxOrderUsd)}</dd>
-            </dl>
-            <p className="text-xs text-ink-soft">
-              Paper order: filled at the live price when the executor runs, so the final amount can differ slightly. This plan is
-              valid for 5 minutes.
-            </p>
+          <div className="mt-5 space-y-2">
             <Button size="lg" loading={busy} onClick={() => void confirm()} className="w-full">
               Approve with passkey
             </Button>
-          </Card>
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => void preview()} className="w-full">
+              Preview again at live price
+            </Button>
+          </div>
         ) : (
-          <Card tone="sunken" className="text-sm text-ink-soft">
-            <SectionLabel n={3}>Receipt</SectionLabel>
-            <p className="mt-3">Pick a stock and an amount, then preview. You will see the live price, the fee and an estimate of what you receive before you approve.</p>
-          </Card>
+          <Button size="lg" loading={busy && !offer} disabled={busy || !pick || !amount} onClick={() => void preview()} className="mt-5 w-full">
+            Preview at live price
+          </Button>
         )}
-      </div>
-    </div>
+        {error && (
+          <p role="alert" className="mt-3 flex gap-2 text-sm text-alert">
+            <span aria-hidden className="font-semibold">
+              !
+            </span>
+            {error}
+          </p>
+        )}
+
+        <div className="mt-5 rounded-2xl border border-border p-5">
+          <h3 className="text-sm font-semibold">Receipt</h3>
+          {offer ? (
+            <>
+              <p className="mt-1 text-xs text-fg-soft">
+                Buy {offer.plan.symbol}
+                {offer.plan.name ? ` · ${offer.plan.name}` : ""}
+              </p>
+              <dl className="num mt-4 grid grid-cols-2 gap-y-2.5 text-sm">
+                <dt className="text-fg-soft">Live price</dt>
+                <dd className="text-right">{usd(offer.plan.price)}</dd>
+                <dt className="text-fg-soft">You pay</dt>
+                <dd className="text-right">{usd(offer.plan.usd)}</dd>
+                <dt className="text-fg-soft">Fee ({Number(offer.plan.feeBp) / 100}%)</dt>
+                <dd className="text-right">{usd(offer.plan.feeUsd, 4)}</dd>
+                <dt className="border-t border-border pt-2.5 text-fg">You receive (estimate)</dt>
+                <dd className="border-t border-border pt-2.5 text-right font-medium">
+                  {qty(offer.plan.estQty)} {offer.plan.symbol}
+                </dd>
+                <dt className="text-fg-soft">Paper cash after</dt>
+                <dd className="text-right">{usd(Number(offer.plan.cashUsd) - Number(offer.plan.usd))}</dd>
+                <dt className="text-fg-soft">Per-order limit</dt>
+                <dd className="text-right">{usd(offer.plan.maxOrderUsd)}</dd>
+              </dl>
+            </>
+          ) : (
+            <p className="mt-2 text-sm text-fg-soft">—</p>
+          )}
+        </div>
+      </Tile>
+    </Bento>
   );
 }

@@ -6,11 +6,12 @@ import { approve, type Offer } from "@/lib/client/approve";
 import { api, errText } from "@/lib/client/http";
 import type { ShieldPlan } from "@/lib/server/shield";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { SectionLabel } from "@/components/ui/section-label";
+import { Tile } from "@/components/ui/bento";
 import { ShieldPlanView } from "./shield-plan-view";
 
-const at = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit", timeZoneName: "short" });
+// New York time with an "ET" suffix, like the rest of Bell.
+const at = (iso: string) =>
+  `${new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", hour: "numeric", minute: "2-digit" }).format(new Date(iso))} ET`;
 
 export function BellShield() {
   const [ratio, setRatio] = useState(100);
@@ -33,31 +34,37 @@ export function BellShield() {
 
   if (done && offer?.plan.unwindAt) {
     return (
-      <Card tone="sunken" aria-live="polite">
-        <p className="label">Queued</p>
-        <p className="headline mt-2">Shield until the bell is on</p>
-        <p className="mt-2 text-sm">
+      <Tile col={7} as="section" aria-live="polite" aria-labelledby="shield-bell-h" className="justify-center gap-4 p-9">
+        <span aria-hidden className="grid h-12 w-12 place-items-center rounded-full bg-raised text-xl font-semibold text-fg">
+          ✓
+        </span>
+        <h2 id="shield-bell-h" className="title">
+          Hedge overnight is <em>on</em>
+        </h2>
+        <p className="text-fg-soft">
           It unwinds automatically at {at(offer.plan.unwindAt)}.{" "}
-          <Link href="/activity" className="text-forest underline underline-offset-2">
+          <Link href="/activity" className="text-accent-ink underline underline-offset-2">
             Follow it in Activity
           </Link>
         </p>
-      </Card>
+      </Tile>
     );
   }
 
   return (
-    <Card as="section" aria-labelledby="shield-bell-h" className="sm:p-8">
-      <SectionLabel n={2}>Shield until the bell</SectionLabel>
-      <h2 id="shield-bell-h" className="title mt-2">
-        Shield until the bell
+    <Tile col={7} as="section" aria-labelledby="shield-bell-h" className="p-9">
+      <h2 id="shield-bell-h" className="title">
+        Hedge <em>overnight</em>
       </h2>
-      <p className="mt-2 text-sm text-ink-soft">
-        Hedge your holdings while the market is closed. One passkey approval covers both the hedge now and its reduce-only
-        unwind 5 minutes after the open.
-      </p>
-      <div className="mt-5 flex items-center gap-4">
+      <div className="mt-8 rounded-2xl bg-raised px-6 py-5">
+        <div className="flex items-baseline justify-between">
+          <label htmlFor="bell-ratio" className="text-sm text-fg-soft">
+            Share of holdings to hedge
+          </label>
+          <span className="hero-num text-4xl text-fg">{ratio}%</span>
+        </div>
         <input
+          id="bell-ratio"
           type="range"
           min={5}
           max={100}
@@ -68,24 +75,28 @@ export function BellShield() {
             setRatio(Number(e.target.value));
             setOffer(null);
           }}
-          className="h-11 w-full accent-[var(--forest)]"
+          className="mt-3 h-8 w-full accent-[var(--accent-ink)]"
         />
-        <span className="num w-16 text-right text-2xl text-forest-deep">{ratio}%</span>
+        <div className="num flex justify-between text-xs text-fg-soft" aria-hidden>
+          <span>5%</span>
+          <span>100%</span>
+        </div>
       </div>
       <Button
-        className="mt-5"
+        className="mt-6 self-start"
+        size="lg"
         loading={busy}
         onClick={() => void step(async () => setOffer(await api<Offer<ShieldPlan>>("/api/shield/plan", { ratio: (ratio / 100).toFixed(2), kind: "bell" })))}
       >
         Review plan
       </Button>
       {offer && (
-        <div className="mt-6 rounded-xl bg-sand p-4 sm:p-6">
+        <div className="mt-8 rounded-2xl border border-border bg-bg p-6">
           {offer.plan.unwindAt && <p className="mb-4 text-sm">Unwinds automatically at {at(offer.plan.unwindAt)}. Fees shown include the unwind.</p>}
           {offer.plan.estimates && offer.plan.estimates.length > 0 && (
-            <ul className="num mb-4 space-y-1 text-sm">
+            <ul className="num mb-5 divide-y divide-border rounded-xl border border-border text-sm">
               {offer.plan.estimates.map((e) => (
-                <li key={e.symbol}>
+                <li key={e.symbol} className="px-4 py-2.5">
                   {e.symbol}: close ${Number(e.close).toFixed(2)}, opening estimate ${Number(e.impliedOpen).toFixed(2)} (
                   {Number(e.gap) >= 0 ? "+" : "−"}
                   {Math.abs(Number(e.gap) * 100).toFixed(2)}% ± {(Number(e.band) * 100).toFixed(2)}%)
@@ -95,7 +106,7 @@ export function BellShield() {
           )}
           <ShieldPlanView plan={offer.plan} />
           <Button
-            className="mt-6 w-full sm:w-auto"
+            className="mt-6"
             size="lg"
             loading={busy}
             disabled={!offer.plan.ok}
@@ -110,7 +121,12 @@ export function BellShield() {
           </Button>
         </div>
       )}
-      {error && <p role="alert" className="mt-4 text-sm text-rose">{error}</p>}
-    </Card>
+      {error && (
+        <p role="alert" className="mt-4 rounded-xl border border-dashed border-fg/40 px-4 py-3 text-sm text-alert">
+          <span aria-hidden>! </span>
+          {error}
+        </p>
+      )}
+    </Tile>
   );
 }

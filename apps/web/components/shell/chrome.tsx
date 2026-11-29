@@ -1,79 +1,56 @@
 import Link from "next/link";
 import { connection } from "next/server";
-import { PaperBadge } from "@/components/ui/badge";
-import { buttonClass } from "@/components/ui/button";
 import { sessionUserId } from "@/lib/server/session";
-import { SidebarLinks, SignOutButton, TabBar } from "./nav";
+import { SidebarLinks, SignOutButton } from "./nav";
+import { SignedInChrome } from "./signed-in-chrome";
+import { GladeWordmark } from "./glade-wordmark";
 
-const publicLinks = [
-  { href: "/bell", label: "Bell" },
-  { href: "/replay", label: "Floor replay" },
-  { href: "/verify", label: "Verify" },
-];
 
-const Logo = () => (
-  <Link href="/" className="font-display text-2xl tracking-tight text-forest">
-    Glade
+export const Logo = ({ size = "md" }: { size?: "sm" | "md" }) => (
+  <Link href="/" aria-label="Glade home" className="inline-flex items-center text-fg">
+    <GladeWordmark className={size === "sm" ? "h-[2.1rem] w-auto" : "h-[2.8rem] w-auto"} />
   </Link>
 );
 
-/** Slim top bar for public pages (also the Suspense fallback while the session is read). */
+/**
+ * Public pages carry no navbar: the logo sits top left and the app button top right (left of the theme button).
+ * Sections on the landing page are reached from its own quick-scroll list (see app/section-nav.tsx).
+ */
 export function PublicBar({ signedIn = false }: { signedIn?: boolean }) {
   return (
-    <header className={signedIn ? "border-b border-border lg:hidden" : "border-b border-border"}>
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-3 px-6 py-4">
-        <div className="flex items-center gap-4">
-          <Logo />
-          <span className="hidden sm:block">
-            <PaperBadge />
-          </span>
-        </div>
-        <nav aria-label="Public" className="flex items-center gap-x-5 text-sm text-ink-soft sm:gap-x-6">
-          {!signedIn &&
-            publicLinks.map((n) => (
-              <Link key={n.href} href={n.href} className={n.href === "/bell" ? "hover:text-forest" : "hidden hover:text-forest sm:inline"}>
-                {n.label}
-              </Link>
-            ))}
-          {!signedIn && (
-            <Link href="/login" className={buttonClass("primary", "sm")}>
-              Sign in
-            </Link>
-          )}
-        </nav>
-      </div>
-      <div className="px-6 pb-3 sm:hidden">
-        <PaperBadge />
-      </div>
+    <header className="public-bar pointer-events-none fixed inset-x-0 top-4 z-50 flex items-center justify-between pl-6 pr-[4.25rem]">
+      <span className="pointer-events-auto">
+        <Logo size="sm" />
+      </span>
+      <Link
+        href={signedIn ? "/home" : "/login"}
+        className="pointer-events-auto inline-flex h-10 items-center rounded-full bg-accent px-5 text-sm font-bold text-on-accent transition-colors hover:bg-accent/85"
+      >
+        {signedIn ? "Open app" : "Sign in"}
+      </Link>
     </header>
   );
 }
 
-/**
- * Signed out: the public top bar. Signed in: a left sidebar on lg+ and a bottom tab bar below it, plus a slim
- * mobile top bar. The `data-app-shell` marker lets the stylesheet make room for the sidebar.
- */
+/** Left sidebar of the signed-in app. The `data-app-shell` marker lets the stylesheet make room for it. */
+function Sidebar() {
+  return (
+    <aside data-app-shell className="fixed inset-y-3.5 left-3.5 z-20 flex w-60 flex-col rounded-[22px] bg-surface px-4 py-6">
+      <div className="px-3">
+        <Logo />
+      </div>
+      <SidebarLinks />
+      <div className="mt-auto px-1">
+        <SignOutButton className="rounded-xl px-3 py-2 text-sm text-fg-soft transition-colors hover:bg-raised hover:text-fg" />
+      </div>
+    </aside>
+  );
+}
+
+/** Signed out: the floating public bar. Signed in: the sidebar, except on the landing page, which keeps the public bar. */
 export async function Chrome() {
   // Session checks compare against the clock, so this renders per request.
   await connection();
   if (!(await sessionUserId())) return <PublicBar />;
-  return (
-    <>
-      <PublicBar signedIn />
-      <aside data-app-shell className="fixed inset-y-0 left-0 z-20 hidden w-60 flex-col border-r border-border bg-paper px-4 py-6 lg:flex">
-        <div className="px-3">
-          <Logo />
-        </div>
-        <SidebarLinks />
-        <div className="mt-auto flex flex-col gap-3 px-1">
-          <PaperBadge className="whitespace-normal text-center leading-snug" />
-          <Link href="/verify" className="px-3 text-sm text-ink-soft hover:text-forest">
-            Verify
-          </Link>
-          <SignOutButton className="px-3 text-left text-sm text-ink-soft hover:text-forest" />
-        </div>
-      </aside>
-      <TabBar />
-    </>
-  );
+  return <SignedInChrome landing={<PublicBar signedIn />} app={<Sidebar />} />;
 }

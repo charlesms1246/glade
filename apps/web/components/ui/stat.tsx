@@ -5,12 +5,12 @@ type Dir = "up" | "down" | "flat";
 
 /** Direction implied by a pre-formatted delta such as "+1.2%" or "−$40". */
 const dirOf = (d: string): Dir => (/^[−-]/.test(d) ? "down" : /^\+/.test(d) ? "up" : "flat");
-const tint: Record<Dir, string> = { up: "bg-forest/10 text-forest", down: "bg-rose/10 text-rose", flat: "bg-sand text-ink-soft" };
+const tint: Record<Dir, string> = { up: "bg-accent/15 text-accent-ink", down: "bg-raised text-alert", flat: "bg-raised text-fg-soft" };
 
 /** Delta pill. Pass a formatted string; a leading hyphen is shown as a proper minus sign. */
 export function Delta({ value, dir }: { value: string; dir?: Dir }) {
   const text = value.replace(/^-/, "−");
-  return <span className={cn("num inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium", tint[dir ?? dirOf(text)])}>{text}</span>;
+  return <span className={cn("num inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium", tint[dir ?? dirOf(text)])}>{text}</span>;
 }
 
 /** Label (mono caps), big mono value, optional delta pill and note. `size="lg"` for the one hero number on a page. */
@@ -18,11 +18,11 @@ export function Stat({ label, value, delta, note, size = "md", className }: { la
   return (
     <div className={className}>
       <p className="label">{label}</p>
-      <p className="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <span className={cn("num tracking-tight text-forest-deep", size === "lg" ? "text-4xl sm:text-5xl" : "text-2xl sm:text-3xl")}>{value}</span>
+      <p className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span className={cn("hero-num text-fg", size === "lg" ? "text-6xl" : "text-3xl")}>{value}</span>
         {delta ? <Delta value={delta} /> : null}
       </p>
-      {note ? <p className="mt-1 text-xs text-ink-soft">{note}</p> : null}
+      {note ? <p className="mt-1 text-xs text-fg-soft">{note}</p> : null}
     </div>
   );
 }

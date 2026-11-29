@@ -1,51 +1,99 @@
 @import "tailwindcss";
 
-:root {
-  --forest: #1f4d3a;
-  --forest-deep: #143326;
-  --moss: #6f8f6a;
-  --sand: #efe7da;
-  --sand-deep: #e2d6c2;
-  --paper: #fbf8f3;
-  --ink: #17211b;
-  --ink-soft: #4a5750;
-  --rose: #a4473a;
-  --surface: #ffffff;
-  --border: #e2d6c2;
-  --focus: #1f4d3a;
-  --chart-1: #1f4d3a;
-  --chart-2: #6f8f6a;
-  --chart-3: #b9a98a;
-  --chart-4: #a4473a;
-  --chart-5: #4a5750;
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/*
+ * Monochrome: blacks and greys. Lime is kept for what people act on or watch (primary actions, the active state,
+ * gains, protection gauges). Everything else is derived from --c-black, --c-ink and --c-lime with color-mix.
+ */
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --c-black: #0a0a0a;
+  --c-lime: #c6f24e;
+  --c-ink: #ededed;
+  --c-base: var(--c-black);
+  --c-accent: var(--c-lime);
+
+  --bg: var(--c-black);
+  --surface: color-mix(in oklab, var(--c-ink) 4%, var(--c-black));
+  --raised: color-mix(in oklab, var(--c-ink) 8%, var(--c-black));
+  --line: color-mix(in oklab, var(--c-ink) 11%, var(--c-black));
+  --fg: var(--c-ink);
+  --fg-soft: color-mix(in oklab, var(--c-ink) 55%, var(--c-black));
+  --accent: var(--c-lime);
+  --on-accent: var(--c-black);
+  --accent-ink: var(--c-lime);
+  --feature: color-mix(in oklab, var(--c-ink) 6%, var(--c-black));
+  --on-feature: var(--c-ink);
+  --hill-mid: color-mix(in oklab, var(--c-ink) 20%, var(--c-black));
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --c-black: #0a0a0a;
+  --c-lime: #c6f24e;
+  --c-ink: #0a0a0a;
+  --c-base: #ffffff;
+  --c-accent: var(--c-lime);
+
+  /* Crisp white canvas with cool greys; lime stays a fill, a brighter green draws lines and gauges. */
+  --bg: #ffffff;
+  --surface: #f5f5f7;
+  --raised: #ebebef;
+  --line: #e2e2e7;
+  --fg: #0a0a0a;
+  --fg-soft: #6e6e73;
+  --accent: var(--c-lime);
+  --on-accent: var(--c-black);
+  --accent-ink: #5aa800;
+  --feature: #f5f5f7;
+  --on-feature: #0a0a0a;
+  --hill-mid: #e8e8ed;
+}
+
+:root,
+[data-theme] {
+  /* Losses and warnings use full-strength text plus a minus sign or icon. */
+  --alert: var(--fg);
+  --border: var(--line);
+  --focus: var(--accent-ink);
+  --chart-1: var(--accent-ink);
+  --chart-2: var(--fg);
+  --chart-3: color-mix(in oklab, var(--fg) 30%, var(--surface));
+  --chart-4: color-mix(in oklab, var(--fg) 45%, var(--surface));
+  --chart-5: var(--fg-soft);
+  --hill-core: var(--feature);
 }
 
 @theme inline {
-  --color-forest: var(--forest);
-  --color-forest-deep: var(--forest-deep);
-  --color-moss: var(--moss);
-  --color-sand: var(--sand);
-  --color-sand-deep: var(--sand-deep);
-  --color-paper: var(--paper);
-  --color-ink: var(--ink);
-  --color-ink-soft: var(--ink-soft);
-  --color-rose: var(--rose);
+  --color-bg: var(--bg);
   --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
   --color-border: var(--border);
+  --color-fg: var(--fg);
+  --color-fg-soft: var(--fg-soft);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-feature: var(--feature);
+  --color-on-feature: var(--on-feature);
+  --color-alert: var(--alert);
   --color-focus: var(--focus);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-  --font-display: var(--font-fraunces);
+  --font-sans: var(--font-montserrat);
+  --font-mono: var(--font-montserrat);
+  --font-display: var(--font-montserrat);
 }
 
 body {
-  background: var(--paper);
-  color: var(--ink);
+  background: var(--bg);
+  color: var(--fg);
 }
 
 html {
@@ -58,76 +106,146 @@ html {
   border-radius: 4px;
 }
 
+/* Scrollbars: 3px, invisible until the pointer is over the scrolling area, then lime. */
+::-webkit-scrollbar {
+  width: 3px;
+  height: 3px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: transparent;
+}
+*:hover::-webkit-scrollbar-thumb,
+html:hover::-webkit-scrollbar-thumb {
+  background: color-mix(in oklab, var(--accent) 70%, transparent);
+}
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklab, var(--accent) 60%, transparent) transparent;
+  }
+}
+
+::selection {
+  background: color-mix(in oklab, var(--accent) 40%, transparent);
+}
+
 /* Numbers: Geist Mono, tabular. */
 @utility num {
-  font-family: var(--font-geist-mono);
+  font-family: var(--font-montserrat);
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
-/* Section and field labels: 11px mono caps. */
+/* Field and stat labels: small sentence-case text. Not for eyebrows above headings. */
 @utility label {
-  font-family: var(--font-geist-mono);
-  font-size: 0.6875rem;
-  line-height: 1rem;
+  font-family: var(--font-montserrat);
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
   font-weight: 500;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--ink-soft);
+  color: var(--fg-soft);
 }
 
-/* Display sizes (Fraunces). Wrap one word in <em> for the italic green accent. */
+/* Display sizes: Geist, tight and heavy. Wrap one word in <em> for the accent. */
 @utility display-xl {
-  font-family: var(--font-fraunces);
-  font-size: clamp(2.75rem, 7vw, 4.5rem);
-  line-height: 1.02;
-  letter-spacing: -0.03em;
-  color: var(--forest-deep);
+  font-family: var(--font-montserrat);
+  font-size: clamp(3rem, 4.4vw, 4rem);
+  font-weight: 500;
+  line-height: 1.05;
+  letter-spacing: -0.032em;
+  color: var(--fg);
 }
 @utility display-lg {
-  font-family: var(--font-fraunces);
-  font-size: clamp(2.25rem, 4.5vw, 3rem);
-  line-height: 1.05;
-  letter-spacing: -0.025em;
-  color: var(--forest-deep);
+  font-family: var(--font-montserrat);
+  font-size: clamp(2.5rem, 3.4vw, 3rem);
+  font-weight: 500;
+  line-height: 1.08;
+  letter-spacing: -0.028em;
+  color: var(--fg);
 }
 @utility title {
-  font-family: var(--font-fraunces);
-  font-size: clamp(1.875rem, 3.2vw, 2.5rem);
+  font-family: var(--font-montserrat);
+  font-size: clamp(2rem, 2.6vw, 2.5rem);
+  font-weight: 500;
   line-height: 1.1;
-  letter-spacing: -0.02em;
-  color: var(--forest-deep);
+  letter-spacing: -0.026em;
+  color: var(--fg);
 }
 @utility headline {
-  font-family: var(--font-fraunces);
+  font-family: var(--font-montserrat);
   font-size: 1.375rem;
+  font-weight: 500;
   line-height: 1.2;
-  letter-spacing: -0.01em;
-  color: var(--forest-deep);
+  letter-spacing: -0.018em;
+  color: var(--fg);
 }
 .display-xl em,
 .display-lg em,
 .title em {
-  font-style: italic;
-  color: var(--forest);
+  font-style: normal;
+  color: var(--fg-soft);
 }
 
-/* Hero-only dot texture on dark surfaces. */
+/* Hero numbers: big, tight, tabular. */
+@utility hero-num {
+  font-family: var(--font-montserrat);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  letter-spacing: -0.045em;
+  line-height: 1;
+}
+
+/* Fade an element out toward its bottom (product shots that run past the fold). */
+@utility fade-b {
+  -webkit-mask-image: linear-gradient(to bottom, black 62%, transparent);
+  mask-image: linear-gradient(to bottom, black 62%, transparent);
+}
+/* Fade toward the right and bottom edges. */
+@utility fade-br {
+  -webkit-mask-image: linear-gradient(to right, black 70%, transparent), linear-gradient(to bottom, black 70%, transparent);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(to right, black 70%, transparent), linear-gradient(to bottom, black 70%, transparent);
+  mask-composite: intersect;
+}
+
+/* Soft light behind a hero number or feature panel. */
+@utility glow {
+  background-image: radial-gradient(60% 80% at 20% 0%, color-mix(in oklab, var(--fg) 6%, transparent), transparent 70%);
+}
+
+/* Dot texture on feature surfaces. */
 @utility bg-dots {
-  background-image: radial-gradient(rgb(251 248 243 / 0.09) 1px, transparent 1px);
+  background-image: radial-gradient(color-mix(in oklab, var(--on-feature) 9%, transparent) 1px, transparent 1px);
   background-size: 22px 22px;
 }
 
-/* Signed-in shell: the chrome marks itself, content makes room for it. */
-@media (min-width: 64rem) {
-  body:has([data-app-shell]) .shell-main,
-  body:has([data-app-shell]) .shell-footer {
-    padding-left: 15rem;
-  }
+/* Signed-in shell: the sidebar marks itself, content makes room for it. */
+body:has([data-app-shell]) .shell-main {
+  padding-left: calc(15rem + 0.875rem);
 }
-@media (max-width: 63.99rem) {
-  body:has([data-app-shell]) .shell-footer {
-    padding-bottom: 4.5rem;
-  }
+
+/* Pages under the floating public nav leave room for it; the landing page runs full-bleed beneath it. */
+body:has(.public-bar):not(:has([data-landing])) .shell-main {
+  padding-top: 5rem;
+}
+
+/* Apple-style material: translucent, saturated blur over what scrolls beneath, with a hairline edge. */
+@utility glass {
+  background: color-mix(in oklab, var(--surface) 68%, transparent);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  box-shadow:
+    inset 0 0 0 0.5px color-mix(in oklab, var(--fg) 14%, transparent),
+    0 10px 30px -12px color-mix(in oklab, var(--c-black) 55%, transparent);
 }
 
 @media (prefers-reduced-motion: reduce) {

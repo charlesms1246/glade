@@ -1,13 +1,11 @@
 import type { Metadata } from "next";
-import { Fraunces, Geist, Geist_Mono } from "next/font/google";
+import { Montserrat } from "next/font/google";
 import { Suspense } from "react";
-import { Chrome, PublicBar } from "@/components/shell/chrome";
-import { PaperBadge } from "@/components/ui/badge";
+import { Chrome } from "@/components/shell/chrome";
+import { ThemeToggle, themeBootScript } from "@/components/shell/theme-toggle";
 import "./globals.css";
 
-const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
-const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
-const fraunces = Fraunces({ variable: "--font-fraunces", subsets: ["latin"], axes: ["opsz"], style: ["normal", "italic"] });
+const montserrat = Montserrat({ variable: "--font-montserrat", subsets: ["latin"], weight: ["400", "500", "700"] });
 
 export const metadata: Metadata = {
   title: "Glade · protection for tokenized stocks",
@@ -16,22 +14,16 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${geistSans.variable} ${geistMono.variable} ${fraunces.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col font-sans">
-        <Suspense fallback={<PublicBar />}>
+    <html lang="en" data-theme="dark" suppressHydrationWarning className={`${montserrat.variable} h-full antialiased`}>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeBootScript }} />
+      </head>
+      <body className="min-h-full min-w-[64rem] flex flex-col font-sans">
+        <Suspense fallback={null}>
           <Chrome />
         </Suspense>
         <main className="shell-main flex-1">{children}</main>
-        <footer className="shell-footer border-t border-border">
-          <div className="mx-auto max-w-6xl space-y-3 px-6 py-6 text-xs leading-relaxed text-ink-soft">
-            <PaperBadge />
-            <p>
-              Glade shows estimates and targets, not guarantees. Hedges use perpetual futures, which carry funding costs and
-              liquidation risk. Paper trading: balances and fills are simulated, no real money moves. Nothing here is investment
-              advice. Market data: True Markets.
-            </p>
-          </div>
-        </footer>
+        <ThemeToggle className="fixed right-4 top-4 z-[60]" />
       </body>
     </html>
   );

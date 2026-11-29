@@ -12,9 +12,9 @@ async function Gate() {
 
 export default function OnboardingPage() {
   return (
-    <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-10">
-      <div className="bg-dots flex min-h-[32rem] items-center justify-center rounded-3xl bg-forest-deep px-4 py-10 sm:py-16">
-        <Suspense fallback={<Skeleton className="h-72 w-full max-w-md" />}>
+    <div className="p-3.5">
+      <div className="relative flex min-h-[44rem] items-center justify-center overflow-hidden rounded-[2rem] bg-raised px-10 py-16">
+        <Suspense fallback={<Skeleton className="relative h-80 w-full max-w-md rounded-3xl" />}>
           <Gate />
         </Suspense>
       </div>

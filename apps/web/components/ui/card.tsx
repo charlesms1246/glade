@@ -4,15 +4,15 @@ import { cn } from "./cn";
 type Tone = "default" | "sunken" | "feature";
 
 const tones: Record<Tone, string> = {
-  default: "border border-border bg-surface text-ink",
-  sunken: "bg-sand text-ink",
-  /** The one forest-deep surface per page. */
-  feature: "bg-forest-deep text-paper",
+  default: "bg-surface text-fg",
+  sunken: "bg-raised text-fg",
+  /** The one feature surface per page. */
+  feature: "glow bg-feature text-on-feature",
 };
 
 /**
- * Surface container: white, 1px border, rounded-2xl.
- * `tone="feature"` is the single dark surface a page may use; `sunken` is a quiet sand fill.
+ * Surface container: flat surface, no border, 22px corners.
+ * `tone="feature"` is the single glowing surface a page may use; `sunken` is a quiet raised fill.
  */
 export function Card({
   as,
@@ -22,5 +22,5 @@ export function Card({
   ...rest
 }: HTMLAttributes<HTMLElement> & { as?: ElementType; tone?: Tone; padded?: boolean }) {
   const Tag = as ?? "div";
-  return <Tag className={cn("rounded-2xl", tones[tone], padded && "p-5 sm:p-6", className)} {...rest} />;
+  return <Tag className={cn("rounded-[22px]", tones[tone], padded && "p-6", className)} {...rest} />;
 }

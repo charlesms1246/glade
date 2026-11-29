@@ -17,21 +17,34 @@ const nyTime = (iso: string) =>
 
 const kindLabel = { overnight: "overnight", weekend: "weekend", holiday: "holiday" } as const;
 
-export function MarketClock(props: { open: boolean; nextOpen: string; nextClose: string; kind: keyof typeof kindLabel | null }) {
-  const [now, setNow] = useState(() => Date.now());
+/**
+ * NYSE status pill with a live countdown. Pass `now` (the server's render time, ISO) so the first client render
+ * matches the server HTML; the clock switches to the browser time right after mount.
+ */
+export function MarketClock(props: { open: boolean; nextOpen: string; nextClose: string; kind: keyof typeof kindLabel | null; now?: string }) {
+  const [now, setNow] = useState(() => (props.now ? Date.parse(props.now) : Date.now()));
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
+    const tick = () => setNow(Date.now());
+    const first = setTimeout(tick, 0);
+    const t = setInterval(tick, 1000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(t);
+    };
   }, []);
   // The server snapshot goes stale once the boundary passes; prompt a refresh instead of showing a negative clock.
   const target = props.open ? props.nextClose : props.nextOpen;
   const passed = Date.parse(target) <= now;
 
   return (
-    <div className="inline-flex items-center gap-3 rounded-full border border-sand-deep bg-white/70 px-4 py-2 text-sm">
-      <span className={`h-2 w-2 rounded-full ${props.open ? "bg-moss" : "bg-rose"}`} aria-hidden />
+    <div className="inline-flex items-center gap-3 whitespace-nowrap rounded-full border border-line bg-raised/60 px-4 py-2 text-sm">
+      {/* Open: solid lime dot. Closed: hollow ring, so the state does not rely on colour. */}
+      <span
+        aria-hidden
+        className={`h-2 w-2 shrink-0 rounded-full ${props.open ? "bg-accent" : "border border-current opacity-70"}`}
+      />
       {passed ? (
-        <span>Market status changed. Refresh for the latest.</span>
+        <span>Market status changed. Refresh.</span>
       ) : props.open ? (
         <span>
           NYSE open · closes {nyTime(props.nextClose)} ET · <span className="num">{until(props.nextClose, now)}</span>

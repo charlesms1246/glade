@@ -7,7 +7,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { getBellView } from "./bell";
 import { db } from "./db";
 import { fundingRates, knownStockBases, livePrice, perpListings } from "./market";
-import { bellUnwindAt, legsOverCap, maxOrderUsd } from "./plan-rules";
+import { bellUnwindAt, maxOrderUsd } from "./plan-rules";
 import { PlanRejected, planHeader, type PlanBase, type PlanLeg, type Tx } from "./plans";
 import { allocateCloses, type CloseLeg, type OpenHedge } from "./unshield-alloc";
 import { allocateExisting, hedgedShare, remainingValue } from "./shield-sizing";
@@ -91,7 +91,7 @@ export async function buildShieldPlan(userId: string, ratio: string, kind: "shie
   let unwindAt: string | undefined;
   if (kind === "bell") {
     const closure = currentClosure(now);
-    if (!closure) return { error: "The market is open; Shield until the bell is offered only while it is closed." };
+    if (!closure) return { error: "The market is open; Hedge overnight is offered only while it is closed." };
     unwindAt = bellUnwindAt(closure);
   }
   const portfolio = await venueFor(userId).portfolio();
@@ -259,9 +259,8 @@ export async function buildUnshieldPlan(userId: string): Promise<UnshieldPlan | 
   if (emptyHedgeIds.length) {
     await db().update(h).set({ status: "closed", closedAt: new Date() }).where(and(inArray(h.id, emptyHedgeIds), sql`not ${inFlight}`));
   }
-  if (legs.length === 0) return { error: "You have no open Shield or Bell hedges to close." };
+  if (legs.length === 0) return { error: "You have no open Hedge or Overnight hedges to remove." };
   const cap = maxOrderUsd();
-  if (legsOverCap(legs, cap).length) return { error: `A hedge is larger than the per-order limit (${dec(cap).toFixed(2)} USD) and cannot be closed in one order.` };
   const legFees = legs.map((l) => dec(l.notionalUsd).mul(PERP_FEE_BP).div(10_000));
   const fees = legFees.reduce((a, f) => a.plus(f), dec(0));
   return { ...planHeader("unshield", userId, legs), kind: "unshield", legs, legFeesUsd: legFees.map((f) => f.toFixed(4)), feesUsd: fees.toFixed(4), maxOrderUsd: dec(cap).toFixed(2) };

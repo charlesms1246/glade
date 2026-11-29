@@ -12,9 +12,9 @@ import { usePoll } from "@/lib/client/use-poll";
  */
 export function FloorPreview({ preview, floorPct, ratchet }: { preview?: boolean; floorPct: number; ratchet: boolean }) {
   const { data } = usePoll<{ points: SeriesPoint[] }>("/api/equity?days=7", 120_000, false);
-  if (!data) return <Skeleton className="h-56 w-full" />;
+  if (!data) return <Skeleton className="h-72 w-full" />;
   if (data.points.length < 2) {
-    return <EmptyState title="Equity line coming soon">Your equity line fills in as Glade records it every 15 minutes. Check back shortly.</EmptyState>;
+    return <EmptyState title="Equity line coming soon">Your equity line fills in as Glade records it every 15 minutes.</EmptyState>;
   }
   let points = data.points;
   if (preview) {
@@ -26,5 +26,5 @@ export function FloorPreview({ preview, floorPct, ratchet }: { preview?: boolean
       return { ...p, floorUsd: (high * f).toFixed(2) };
     });
   }
-  return <AreaChart points={points} height={220} />;
+  return <AreaChart points={points} height={300} />;
 }
